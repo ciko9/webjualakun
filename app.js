@@ -39,10 +39,23 @@
     } catch (_) { showToast('Gagal menyalin'); }
   }
 
-  // ===== AUTH =====
+  async function resolveEmail(identifier) {
+    const id = String(identifier || '').trim().toLowerCase();
+    if (!id) return null;
+    if (id.includes('@')) return id;
+
+    const { data, error } = await sb.from('profiles')
+      .select('contact_email')
+      .eq('username', id)
+      .maybeSingle();
+
+    if (error) console.error('lookup username error:', error);
+    return data?.contact_email || null;
+  }
+
   async function refreshSession() {
     const { data: { session }, error: sessErr } = await sb.auth.getSession();
-    if (sessErr) { console.error('getSession error:', sessErr); }
+    if (sessErr) console.error('getSession error:', sessErr);
 
     currentUser = session?.user || null;
 
@@ -52,30 +65,24 @@
       return;
     }
 
-    // Coba baca profil
     let { data: prof, error: profErr } = await sb.from('profiles')
       .select('*').eq('id', currentUser.id).maybeSingle();
 
-    if (profErr) {
-      console.error('select profile error:', profErr);
-    }
+    if (profErr) console.error('select profile error:', profErr);
 
-    // Jika belum ada, coba buat otomatis
     if (!prof) {
-      const fallbackUsername = (currentUser.email || 'user').split('@')[0];
+      const fallbackUsername = (currentUser.email || 'user').split('@')[0] + '_' + Math.random().toString(36).slice(2, 6);
       const { data: created, error: createErr } = await sb.from('profiles')
         .insert({
           id: currentUser.id,
-          username: fallbackUsername + '_' + Math.random().toString(36).slice(2, 6),
-          role: 'customer'
+          username: fallbackUsername,
+          role: 'customer',
+          contact_email: currentUser.email || null
         })
         .select()
         .maybeSingle();
 
-      if (createErr) {
-        console.error('auto-create profile error:', createErr);
-        showToast('Profil belum ada & gagal dibuat: ' + createErr.message);
-      }
+      if (createErr) console.error('auto-create profile error:', createErr);
       prof = created || null;
     }
 
@@ -99,14 +106,23 @@
     if (!isAdm && activeTab === 'admin') activeTab = 'home';
   }
 
-  async function doLogin(email, password) {
+  async function doLogin(identifier, password) {
+    const email = await resolveEmail(identifier);
+    if (!email) {
+      showToast('Username tidak ditemukan. Daftar dulu atau pakai email.');
+      return;
+    }
+
     const { error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) { showToast('Login gagal: ' + error.message); return; }
+    if (error) {
+      showToast('Login gagal: ' + error.message);
+      return;
+    }
 
     await refreshSession();
 
     if (!currentProfile) {
-      showToast('Login OK, tapi profil tidak ditemukan. Cek RLS profiles.');
+      showToast('Login OK, tapi profil tidak ditemukan. Jalankan SQL grant.');
       return;
     }
 
@@ -116,15 +132,42 @@
     renderAll();
   }
 
-  async function doRegister(email, password, username) {
+  async function doRegister(username, password, emailOptional) {
+    const uname = String(username || '').trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,20}$/.test(uname)) {
+      showToast('Username 3-20 karakter, hanya huruf/angka/underscore');
+      return;
+    }
+
+    const { data: existing } = await sb.from('profiles')
+      .select('id').eq('username', uname).maybeSingle();
+
+    if (existing) {
+      showToast('Username sudah dipakai');
+      return;
+    }
+
+    const email = String(emailOptional || '').trim() || `${uname}@koomarket.local`;
+
     const { data, error } = await sb.auth.signUp({
-      email, password,
-      options: { data: { username } }
+      email,
+      password,
+      options: { data: { username: uname } }
     });
-    if (error) { showToast('Daftar gagal: ' + error.message); return; }
+
+    if (error) {
+      showToast('Daftar gagal: ' + error.message);
+      return;
+    }
+
+    if (data.user) {
+      await sb.from('profiles')
+        .update({ contact_email: String(emailOptional || '').trim() || null })
+        .eq('id', data.user.id);
+    }
 
     if (!data.session) {
-      showToast('Cek email untuk verifikasi, lalu login');
+      showToast('Akun dibuat. Silakan login.');
       return;
     }
 
@@ -143,7 +186,6 @@
     showToast('Log out berhasil');
   }
 
-  // ===== DATA =====
   async function loadAllData() {
     try {
       const { data: products, error: prodErr } = await sb.from('products')
@@ -167,7 +209,6 @@
     }
   }
 
-  // ===== RENDER =====
   function renderAll() {
     renderHeaderAndBadges();
     renderFolders();
@@ -312,7 +353,6 @@
     `).join('');
   }
 
-  // ===== ADMIN =====
   async function renderAdminPanels() {
     if (currentProfile?.role !== 'admin') return;
     if (activeAdminTab === 'overview') await renderAdminOverview();
@@ -372,7 +412,6 @@
     `;
   }
 
-  // ===== RPC =====
   async function createOrder(productId, qty) {
     const { data, error } = await sb.rpc('create_order', {
       p_product_id: productId, p_qty: qty
@@ -408,7 +447,6 @@
     await loadAllData(); renderAll();
   }
 
-  // ===== MODAL =====
   function openModal(title, html) {
     const overlay = $('modalOverlay');
     if (!overlay) return;
@@ -429,7 +467,6 @@
     document.body.style.overflow = '';
   }
 
-  // ===== NAV =====
   function switchTab(tab) {
     if (tab === 'admin' && currentProfile?.role !== 'admin') tab = 'home';
     activeTab = tab;
@@ -457,7 +494,6 @@
     renderAdminPanels();
   }
 
-  // ===== EVENTS =====
   function bindEvents() {
     $('authTabLogin')?.addEventListener('click', () => {
       $('authTabLogin').classList.add('active');
@@ -480,7 +516,7 @@
 
     $('authRegisterForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      await doRegister($('regEmail').value.trim(), $('regPass').value, $('regName').value.trim());
+      await doRegister($('regUsername').value.trim(), $('regPass').value, $('regEmail').value.trim());
     });
 
     document.querySelectorAll('.nav-item[data-tab]').forEach(btn => {
@@ -536,7 +572,6 @@
     });
   }
 
-  // ===== BOOT =====
   async function boot() {
     bindEvents();
     await refreshSession();
