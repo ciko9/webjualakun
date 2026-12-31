@@ -147,7 +147,7 @@
       return;
     }
 
-    const email = String(emailOptional || '').trim() || `${uname}@koomarket.local`;
+    const email = String(emailOptional || '').trim() || `${uname}@koomarket.id`;
 
     const { data, error } = await sb.auth.signUp({
       email,
