@@ -26,7 +26,7 @@
     const el = document.createElement('div');
     el.className = 'toast-pill'; el.textContent = msg;
     wrap.appendChild(el);
-    setTimeout(() => el.remove(), 3200);
+    setTimeout(() => el.remove(), 4500);
   }
 
   function copySafe(text) {
@@ -41,15 +41,45 @@
 
   // ===== AUTH =====
   async function refreshSession() {
-    const { data: { session } } = await sb.auth.getSession();
+    const { data: { session }, error: sessErr } = await sb.auth.getSession();
+    if (sessErr) { console.error('getSession error:', sessErr); }
+
     currentUser = session?.user || null;
-    if (currentUser) {
-      const { data: prof } = await sb.from('profiles')
-        .select('*').eq('id', currentUser.id).single();
-      currentProfile = prof || null;
-    } else {
+
+    if (!currentUser) {
       currentProfile = null;
+      syncAuthGate();
+      return;
     }
+
+    // Coba baca profil
+    let { data: prof, error: profErr } = await sb.from('profiles')
+      .select('*').eq('id', currentUser.id).maybeSingle();
+
+    if (profErr) {
+      console.error('select profile error:', profErr);
+    }
+
+    // Jika belum ada, coba buat otomatis
+    if (!prof) {
+      const fallbackUsername = (currentUser.email || 'user').split('@')[0];
+      const { data: created, error: createErr } = await sb.from('profiles')
+        .insert({
+          id: currentUser.id,
+          username: fallbackUsername + '_' + Math.random().toString(36).slice(2, 6),
+          role: 'customer'
+        })
+        .select()
+        .maybeSingle();
+
+      if (createErr) {
+        console.error('auto-create profile error:', createErr);
+        showToast('Profil belum ada & gagal dibuat: ' + createErr.message);
+      }
+      prof = created || null;
+    }
+
+    currentProfile = prof;
     syncAuthGate();
   }
 
@@ -57,34 +87,34 @@
     const gate = $('authGate');
     const modal = $('modalOverlay');
     const loggedIn = Boolean(currentUser && currentProfile);
+
     gate.classList.toggle('hidden', loggedIn);
     gate.style.pointerEvents = loggedIn ? 'none' : 'auto';
     if (modal) modal.classList.add('hidden');
 
     const isAdm = currentProfile?.role === 'admin';
-    $('navAdminBtn').classList.toggle('hidden', !isAdm);
-    document.querySelector('.bottom-nav').style.setProperty('--nav-cols', isAdm ? '5' : '4');
+    $('navAdminBtn')?.classList.toggle('hidden', !isAdm);
+    const nav = document.querySelector('.bottom-nav');
+    if (nav) nav.style.setProperty('--nav-cols', isAdm ? '5' : '4');
     if (!isAdm && activeTab === 'admin') activeTab = 'home';
   }
 
   async function doLogin(email, password) {
-  const { error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) { showToast('Login gagal: ' + error.message); return; }
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) { showToast('Login gagal: ' + error.message); return; }
 
-  await refreshSession();
+    await refreshSession();
 
-  // DEBUG: tampilkan status di layar
-  showToast('User: ' + (currentUser ? 'ADA' : 'NULL') + ' | Profile: ' + (currentProfile ? 'ADA' : 'NULL'));
+    if (!currentProfile) {
+      showToast('Login OK, tapi profil tidak ditemukan. Cek RLS profiles.');
+      return;
+    }
 
-  if (currentProfile) {
     showToast('Masuk sebagai ' + currentProfile.username);
     switchTab(currentProfile.role === 'admin' ? 'admin' : 'home');
     await loadAllData();
     renderAll();
-  } else {
-    showToast('Profile tidak ditemukan — jalankan SQL backfill');
   }
-}
 
   async function doRegister(email, password, username) {
     const { data, error } = await sb.auth.signUp({
@@ -92,14 +122,17 @@
       options: { data: { username } }
     });
     if (error) { showToast('Daftar gagal: ' + error.message); return; }
+
     if (!data.session) {
       showToast('Cek email untuk verifikasi, lalu login');
       return;
     }
+
     await refreshSession();
     showToast('Akun dibuat, selamat datang!');
     await loadAllData();
     renderAll();
+    switchTab('home');
   }
 
   async function doLogout() {
@@ -112,19 +145,26 @@
 
   // ===== DATA =====
   async function loadAllData() {
-    const { data: products } = await sb.from('products')
-      .select('*').eq('is_active', true).order('created_at', { ascending: false });
-    productsCache = products || [];
+    try {
+      const { data: products, error: prodErr } = await sb.from('products')
+        .select('*').eq('is_active', true).order('created_at', { ascending: false });
+      if (prodErr) console.error('products error:', prodErr);
+      productsCache = products || [];
 
-    if (currentUser) {
-      const { data: orders } = await sb.from('orders')
-        .select('*').order('created_at', { ascending: false });
-      ordersCache = orders || [];
+      if (currentUser) {
+        const { data: orders, error: ordErr } = await sb.from('orders')
+          .select('*').order('created_at', { ascending: false });
+        if (ordErr) console.error('orders error:', ordErr);
+        ordersCache = orders || [];
+      }
+
+      const { data: settings, error: setErr } = await sb.from('store_settings').select('*');
+      if (setErr) console.error('settings error:', setErr);
+      settingsCache = {};
+      (settings || []).forEach(s => { settingsCache[s.key] = s.value; });
+    } catch (e) {
+      console.error('loadAllData error:', e);
     }
-
-    const { data: settings } = await sb.from('store_settings').select('*');
-    settingsCache = {};
-    (settings || []).forEach(s => { settingsCache[s.key] = s.value; });
   }
 
   // ===== RENDER =====
@@ -140,6 +180,7 @@
   function renderHeaderAndBadges() {
     const u = currentProfile;
     if (!u) return;
+
     $('heroSaldo').textContent = formatIDR(u.balance);
     $('profileName').textContent = u.username || '-';
     $('profileEmail').textContent = currentUser?.email || '-';
@@ -161,6 +202,7 @@
 
   function renderFolders() {
     const wrap = $('folderPills');
+    if (!wrap) return;
     const folders = Array.from(new Set(productsCache.map(p => p.category).filter(Boolean)));
     const list = ['Semua', ...folders];
     wrap.innerHTML = list.map(f => `
@@ -170,6 +212,8 @@
 
   function renderCatalog() {
     const list = $('accountList');
+    if (!list) return;
+
     let items = productsCache;
     if (activeFolder !== 'Semua') items = items.filter(p => p.category === activeFolder);
     if (searchQuery) {
@@ -179,7 +223,9 @@
         (p.description || '').toLowerCase().includes(q)
       );
     }
-    $('catalogCount').textContent = `${items.length} produk`;
+
+    const countEl = $('catalogCount');
+    if (countEl) countEl.textContent = `${items.length} produk`;
 
     if (items.length === 0) {
       list.innerHTML = '<div class="surface-card p-5 text-center text-xs text-[#9c958e]">Tidak ada produk.</div>';
@@ -215,11 +261,15 @@
 
   function renderOrders() {
     const list = $('ordersList');
-    $('ordersCountChip').textContent = `${ordersCache.length} pesanan`;
+    if (!list) return;
+    const chip = $('ordersCountChip');
+    if (chip) chip.textContent = `${ordersCache.length} pesanan`;
+
     if (ordersCache.length === 0) {
       list.innerHTML = '<div class="surface-card p-5 text-center text-xs text-[#9c958e]">Belum ada pesanan.</div>';
       return;
     }
+
     list.innerHTML = ordersCache.map(o => {
       const prod = productsCache.find(p => p.id === o.product_id);
       const badgeCls = o.status === 'APPROVED'
@@ -246,6 +296,7 @@
 
   function renderTransactions() {
     const list = $('txList');
+    if (!list) return;
     if (ordersCache.length === 0) {
       list.innerHTML = '<div class="surface-card p-5 text-center text-xs text-[#9c958e]">Belum ada transaksi.</div>';
       return;
@@ -275,6 +326,7 @@
     const revenue = done.reduce((s, o) => s + Number(o.total_price || 0), 0);
     const { count: custCount } = await sb.from('profiles')
       .select('*', { count: 'exact', head: true });
+
     $('admin-panel-overview').innerHTML = `
       <div class="grid grid-cols-2 gap-2.5">
         <div class="surface-card p-3.5"><div class="text-[10.5px] text-[#9c958e]">Total Penjualan</div><div class="text-base font-extrabold text-[#f4f1ec] mt-1">${done.length}</div></div>
@@ -359,6 +411,7 @@
   // ===== MODAL =====
   function openModal(title, html) {
     const overlay = $('modalOverlay');
+    if (!overlay) return;
     $('modalTitle').textContent = title;
     $('modalBody').innerHTML = html;
     overlay.classList.remove('hidden');
@@ -366,8 +419,10 @@
     document.body.style.overflow = 'hidden';
     requestAnimationFrame(() => overlay.classList.add('is-open'));
   }
+
   function closeModal() {
     const overlay = $('modalOverlay');
+    if (!overlay) return;
     overlay.classList.remove('is-open');
     overlay.setAttribute('aria-hidden', 'true');
     setTimeout(() => overlay.classList.add('hidden'), 320);
@@ -378,6 +433,7 @@
   function switchTab(tab) {
     if (tab === 'admin' && currentProfile?.role !== 'admin') tab = 'home';
     activeTab = tab;
+
     document.querySelectorAll('.view-panel').forEach(el => {
       const match = el.id === 'view-' + tab;
       el.classList.toggle('active', match);
@@ -403,21 +459,26 @@
 
   // ===== EVENTS =====
   function bindEvents() {
-    $('authTabLogin').addEventListener('click', () => {
-      $('authTabLogin').classList.add('active'); $('authTabRegister').classList.remove('active');
-      $('authLoginForm').classList.remove('hidden'); $('authRegisterForm').classList.add('hidden');
-    });
-    $('authTabRegister').addEventListener('click', () => {
-      $('authTabRegister').classList.add('active'); $('authTabLogin').classList.remove('active');
-      $('authRegisterForm').classList.remove('hidden'); $('authLoginForm').classList.add('hidden');
+    $('authTabLogin')?.addEventListener('click', () => {
+      $('authTabLogin').classList.add('active');
+      $('authTabRegister').classList.remove('active');
+      $('authLoginForm').classList.remove('hidden');
+      $('authRegisterForm').classList.add('hidden');
     });
 
-    $('authLoginForm').addEventListener('submit', async (e) => {
+    $('authTabRegister')?.addEventListener('click', () => {
+      $('authTabRegister').classList.add('active');
+      $('authTabLogin').classList.remove('active');
+      $('authRegisterForm').classList.remove('hidden');
+      $('authLoginForm').classList.add('hidden');
+    });
+
+    $('authLoginForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       await doLogin($('loginIdent').value.trim(), $('loginPass').value);
     });
 
-    $('authRegisterForm').addEventListener('submit', async (e) => {
+    $('authRegisterForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       await doRegister($('regEmail').value.trim(), $('regPass').value, $('regName').value.trim());
     });
@@ -425,20 +486,24 @@
     document.querySelectorAll('.nav-item[data-tab]').forEach(btn => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
+
     document.querySelectorAll('#adminSubTabs .admin-tab-btn').forEach(btn => {
       btn.addEventListener('click', () => switchAdminTab(btn.dataset.adminTab));
     });
 
-    $('btnLogout').addEventListener('click', doLogout);
+    $('btnLogout')?.addEventListener('click', doLogout);
 
     $('searchInput')?.addEventListener('input', (e) => {
-      searchQuery = e.target.value; renderCatalog();
+      searchQuery = e.target.value;
+      renderCatalog();
     });
 
     $('folderPills')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-folder]');
       if (!btn) return;
-      activeFolder = btn.dataset.folder; renderFolders(); renderCatalog();
+      activeFolder = btn.dataset.folder;
+      renderFolders();
+      renderCatalog();
     });
 
     $('modalClose')?.addEventListener('click', closeModal);
@@ -456,6 +521,7 @@
         await createOrder(pid, qty);
         return;
       }
+
       const credBtn = e.target.closest('[data-view-cred]');
       if (credBtn) { await viewCredentials(credBtn.dataset.viewCred); return; }
 
@@ -474,8 +540,12 @@
   async function boot() {
     bindEvents();
     await refreshSession();
-    if (currentUser) await loadAllData();
-    renderAll();
+
+    if (currentUser) {
+      await loadAllData();
+      renderAll();
+      switchTab(currentProfile?.role === 'admin' ? 'admin' : 'home');
+    }
 
     const splash = $('splashScreen');
     setTimeout(() => {
