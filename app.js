@@ -14,6 +14,7 @@
   let activeAdminTab = 'overview';
   let activeFolder = 'Semua';
   let searchQuery = '';
+  let customerSearchQuery = '';
 
   const $ = (id) => document.getElementById(id);
   const formatIDR = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
@@ -39,6 +40,7 @@
     } catch (_) { showToast('Gagal menyalin'); }
   }
 
+  // ===== AUTH =====
   async function resolveEmail(identifier) {
     const id = String(identifier || '').trim().toLowerCase();
     if (!id) return null;
@@ -122,7 +124,7 @@
     await refreshSession();
 
     if (!currentProfile) {
-      showToast('Login OK, tapi profil tidak ditemukan. Jalankan SQL grant.');
+      showToast('Login OK, tapi profil tidak ditemukan.');
       return;
     }
 
@@ -156,7 +158,11 @@
     });
 
     if (error) {
-      showToast('Daftar gagal: ' + error.message);
+      if (error.message.includes('rate limit') || error.status === 429) {
+        showToast('Terlalu banyak percobaan. Tunggu 1 jam atau matikan Confirm email.');
+      } else {
+        showToast('Daftar gagal: ' + error.message);
+      }
       return;
     }
 
@@ -186,6 +192,7 @@
     showToast('Log out berhasil');
   }
 
+  // ===== DATA =====
   async function loadAllData() {
     try {
       const { data: products, error: prodErr } = await sb.from('products')
@@ -209,6 +216,7 @@
     }
   }
 
+  // ===== RENDER =====
   function renderAll() {
     renderHeaderAndBadges();
     renderFolders();
@@ -236,9 +244,27 @@
       waLink.href = /^https?:\/\//i.test(raw) ? raw : 'https://whatsapp.com/channel/';
     }
 
+    const banner = $('announceBanner');
+    if (banner && settingsCache.announcement) {
+      const ann = settingsCache.announcement;
+      const title = ann.title || 'Pengumuman';
+      const msg = ann.message || '';
+      $('announceBannerText').textContent = `${title} — ${msg}`;
+      banner.classList.remove('hidden');
+    } else if (banner) {
+      banner.classList.add('hidden');
+    }
+
     const oBadge = $('ordersNavBadge');
     oBadge.textContent = String(ordersCache.length);
     oBadge.classList.toggle('hidden', ordersCache.length === 0);
+
+    const pendingCount = ordersCache.filter(o => o.status === 'PENDING').length;
+    const aBadge = $('adminPendingBadge');
+    if (aBadge) {
+      aBadge.textContent = String(pendingCount);
+      aBadge.classList.toggle('hidden', pendingCount === 0);
+    }
   }
 
   function renderFolders() {
@@ -313,6 +339,7 @@
 
     list.innerHTML = ordersCache.map(o => {
       const prod = productsCache.find(p => p.id === o.product_id);
+      const isAdminView = currentProfile?.role === 'admin';
       const badgeCls = o.status === 'APPROVED'
         ? 'bg-emerald-400/15 text-emerald-300 border-emerald-400/30'
         : o.status === 'REJECTED' || o.status === 'EXPIRED'
@@ -324,6 +351,7 @@
             <div>
               <div class="text-xs font-extrabold text-[#f4f1ec]">${escapeHtml(prod?.name || 'Produk')} (x${o.qty})</div>
               <div class="text-[11px] text-[#9c958e]">${formatIDR(o.total_price)}</div>
+              ${isAdminView ? `<div class="text-[10px] text-[#9c958e]">Pembeli: ${escapeHtml(o.user_id.slice(0, 8))}</div>` : ''}
             </div>
             <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeCls}">${escapeHtml(o.status)}</span>
           </div>
@@ -353,11 +381,17 @@
     `).join('');
   }
 
+  // ===== ADMIN =====
   async function renderAdminPanels() {
     if (currentProfile?.role !== 'admin') return;
     if (activeAdminTab === 'overview') await renderAdminOverview();
     if (activeAdminTab === 'payments') await renderAdminPayments();
+    if (activeAdminTab === 'customers') await renderAdminCustomers();
     if (activeAdminTab === 'products') await renderAdminProducts();
+    if (activeAdminTab === 'announcements') await renderAdminAnnouncements();
+    if (activeAdminTab === 'qris') await renderAdminQris();
+    if (activeAdminTab === 'webhook') await renderAdminWebhook();
+    if (activeAdminTab === 'branding') await renderAdminBranding();
   }
 
   async function renderAdminOverview() {
@@ -396,30 +430,209 @@
     `).join('');
   }
 
-  async function renderAdminProducts() {
-    const el = $('admin-panel-products');
-    el.innerHTML = `
-      <div class="surface-card p-3.5">
-        <div class="text-xs font-extrabold text-[#f4f1ec]">Kelola Produk</div>
-        <div class="text-[10.5px] text-[#9c958e] mt-1">Total ${productsCache.length} produk</div>
+  async function renderAdminCustomers() {
+    const { data: customers } = await sb.from('profiles')
+      .select('*').order('created_at', { ascending: false });
+    const q = customerSearchQuery.trim().toLowerCase();
+    const filtered = (customers || []).filter(c => {
+      if (!q) return true;
+      return (c.username || '').toLowerCase().includes(q) ||
+             (c.contact_email || '').toLowerCase().includes(q) ||
+             (c.id || '').toLowerCase().includes(q);
+    });
+
+    $('admin-panel-customers').innerHTML = `
+      <div class="surface-card p-3 space-y-2">
+        <input type="search" id="adminCustomerSearch" class="field-input" value="${escapeHtml(customerSearchQuery)}" placeholder="Cari username, email, ID...">
+        <div class="text-[10.5px] text-[#9c958e]">Menampilkan ${filtered.length} dari ${(customers || []).length} pelanggan</div>
       </div>
-      ${productsCache.map(p => `
-        <div class="surface-card p-3.5 text-xs space-y-1">
-          <div class="font-extrabold text-[#f4f1ec]">${escapeHtml(p.name)}</div>
-          <div class="text-[#9c958e]">${escapeHtml(p.category)} • ${formatIDR(p.unit_price)} • Min ${p.min_qty}</div>
+      ${filtered.map(c => `
+        <div class="surface-card p-3.5 space-y-2 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-bold text-[#f4f1ec] truncate">@${escapeHtml(c.username || '-')}</div>
+              <div class="text-[10.5px] text-[#9c958e] truncate">${escapeHtml(c.contact_email || '-')} • ${escapeHtml(c.role || 'customer')}</div>
+            </div>
+            <div class="font-extrabold text-[#e6d5c1] shrink-0">${formatIDR(c.balance)}</div>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" class="btn-sand flex-1 py-1.5 text-xs" data-bal-id="${escapeHtml(c.id)}" data-delta="50000">+50rb</button>
+            <button type="button" class="btn-ghost flex-1 py-1.5 text-xs" data-bal-id="${escapeHtml(c.id)}" data-delta="-50000">-50rb</button>
+          </div>
         </div>
       `).join('')}
     `;
+
+    $('adminCustomerSearch')?.addEventListener('input', (e) => {
+      customerSearchQuery = e.target.value;
+      renderAdminCustomers();
+    });
   }
 
+  async function renderAdminProducts() {
+    const el = $('admin-panel-products');
+    el.innerHTML = `
+      <div class="surface-card p-3.5 flex items-center justify-between gap-2">
+        <div>
+          <div class="text-xs font-extrabold text-[#f4f1ec]">Kelola Produk</div>
+          <div class="text-[10.5px] text-[#9c958e]">Total ${productsCache.length} produk</div>
+        </div>
+        <button type="button" id="btnAddProduct" class="btn-sand py-1.5 px-3 text-xs">+ Produk</button>
+      </div>
+      ${productsCache.map(p => `
+        <div class="surface-card p-3.5 space-y-2 text-xs">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-[#e6d5c1]">${escapeHtml(p.category)}</div>
+              <div class="font-extrabold text-[#f4f1ec] truncate">${escapeHtml(p.name)}</div>
+              <div class="text-[10.5px] text-[#9c958e]">${formatIDR(p.unit_price)} • Min ${p.min_qty}</div>
+            </div>
+            <div class="flex gap-1.5 shrink-0">
+              <button type="button" class="btn-ghost py-1 px-2.5 text-[11px]" data-edit-prod="${escapeHtml(p.id)}">Edit</button>
+              <button type="button" class="btn-ghost py-1 px-2 text-[11px] text-rose-300" data-delete-prod="${escapeHtml(p.id)}">Hapus</button>
+            </div>
+          </div>
+        </div>
+      `).join('')}
+    `;
+
+    $('btnAddProduct')?.addEventListener('click', () => openProductModal());
+  }
+
+  function openProductModal(productId = null) {
+    const p = productId ? productsCache.find(x => x.id === productId) : null;
+    openModal(p ? 'Edit Produk' : 'Tambah Produk', `
+      <div class="space-y-2">
+        <input type="text" id="prodName" class="field-input" placeholder="Nama produk" value="${escapeHtml(p?.name || '')}">
+        <input type="text" id="prodCategory" class="field-input" placeholder="Kategori" value="${escapeHtml(p?.category || '')}">
+        <input type="number" id="prodPrice" class="field-input" placeholder="Harga satuan" value="${p?.unit_price || 25000}">
+        <input type="number" id="prodMinQty" class="field-input" placeholder="Min qty" value="${p?.min_qty || 1}">
+        <textarea id="prodDesc" class="field-input" rows="3" placeholder="Deskripsi">${escapeHtml(p?.description || '')}</textarea>
+        <input type="text" id="prodImage" class="field-input" placeholder="URL gambar (opsional)" value="${escapeHtml(p?.image_url || '')}">
+        <button type="button" id="btnSaveProduct" class="btn-sand w-full py-2.5">Simpan</button>
+      </div>
+    `);
+    $('btnSaveProduct')?.addEventListener('click', async () => {
+      const { error } = await sb.rpc('admin_upsert_product', {
+        p_id: productId,
+        p_name: $('prodName').value.trim(),
+        p_category: $('prodCategory').value.trim(),
+        p_unit_price: parseInt($('prodPrice').value, 10) || 0,
+        p_min_qty: parseInt($('prodMinQty').value, 10) || 1,
+        p_description: $('prodDesc').value.trim(),
+        p_image_url: $('prodImage').value.trim(),
+        p_is_active: true
+      });
+      if (error) { showToast('Gagal simpan: ' + error.message); return; }
+      showToast('Produk disimpan');
+      closeModal();
+      await loadAllData();
+      renderAll();
+    });
+  }
+
+  async function renderAdminAnnouncements() {
+    const el = $('admin-panel-announcements');
+    const ann = settingsCache.announcement || {};
+    el.innerHTML = `
+      <div class="surface-card p-4 space-y-2.5 text-xs">
+        <div class="font-extrabold text-[#f4f1ec]">Pengumuman</div>
+        <input type="text" id="annTitle" class="field-input" placeholder="Judul" value="${escapeHtml(ann.title || '')}">
+        <textarea id="annMsg" class="field-input" rows="3" placeholder="Isi pengumuman">${escapeHtml(ann.message || '')}</textarea>
+        <button type="button" id="btnSaveAnn" class="btn-sand w-full py-2.5">Simpan Pengumuman</button>
+      </div>
+    `;
+    $('btnSaveAnn')?.addEventListener('click', async () => {
+      const { error } = await sb.rpc('admin_set_setting', {
+        p_key: 'announcement',
+        p_value: { title: $('annTitle').value.trim(), message: $('annMsg').value.trim() }
+      });
+      if (error) { showToast('Gagal: ' + error.message); return; }
+      showToast('Pengumuman disimpan');
+      await loadAllData();
+      renderAll();
+    });
+  }
+
+  async function renderAdminQris() {
+    const el = $('admin-panel-qris');
+    const qris = settingsCache.qris_image || '';
+    el.innerHTML = `
+      <div class="surface-card p-4 space-y-3 text-xs">
+        <div class="font-extrabold text-[#f4f1ec]">QRIS Toko</div>
+        ${qris ? `<img src="${escapeHtml(qris)}" class="qris-preview" alt="QRIS">` : '<div class="text-[#9c958e]">Belum ada QRIS</div>'}
+        <input type="text" id="qrisUrl" class="field-input" placeholder="URL gambar QRIS" value="${escapeHtml(qris)}">
+        <button type="button" id="btnSaveQris" class="btn-sand w-full py-2.5">Simpan QRIS</button>
+      </div>
+    `;
+    $('btnSaveQris')?.addEventListener('click', async () => {
+      const { error } = await sb.rpc('admin_set_setting', {
+        p_key: 'qris_image',
+        p_value: $('qrisUrl').value.trim()
+      });
+      if (error) { showToast('Gagal: ' + error.message); return; }
+      showToast('QRIS disimpan');
+      await loadAllData();
+      renderAll();
+    });
+  }
+
+  async function renderAdminWebhook() {
+    const el = $('admin-panel-webhook');
+    const wh = settingsCache.webhook || {};
+    el.innerHTML = `
+      <div class="surface-card p-4 space-y-3 text-xs">
+        <div class="font-extrabold text-[#f4f1ec]">Webhook</div>
+        <input type="text" id="whUrl" class="field-input" placeholder="URL webhook" value="${escapeHtml(wh.url || '')}">
+        <button type="button" id="btnSaveWh" class="btn-sand w-full py-2.5">Simpan Webhook</button>
+      </div>
+    `;
+    $('btnSaveWh')?.addEventListener('click', async () => {
+      const { error } = await sb.rpc('admin_set_setting', {
+        p_key: 'webhook',
+        p_value: { url: $('whUrl').value.trim() }
+      });
+      if (error) { showToast('Gagal: ' + error.message); return; }
+      showToast('Webhook disimpan');
+      await loadAllData();
+      renderAll();
+    });
+  }
+
+  async function renderAdminBranding() {
+    const el = $('admin-panel-branding');
+    const logo = settingsCache.brand_logo || '';
+    el.innerHTML = `
+      <div class="surface-card p-4 space-y-3 text-xs">
+        <div class="font-extrabold text-[#f4f1ec]">Logo Brand</div>
+        ${logo ? `<img src="${escapeHtml(logo)}" class="logo-preview" alt="Logo">` : '<div class="text-[#9c958e]">Belum ada logo</div>'}
+        <input type="text" id="logoUrl" class="field-input" placeholder="URL logo" value="${escapeHtml(logo)}">
+        <button type="button" id="btnSaveLogo" class="btn-sand w-full py-2.5">Simpan Logo</button>
+      </div>
+    `;
+    $('btnSaveLogo')?.addEventListener('click', async () => {
+      const { error } = await sb.rpc('admin_set_setting', {
+        p_key: 'brand_logo',
+        p_value: $('logoUrl').value.trim()
+      });
+      if (error) { showToast('Gagal: ' + error.message); return; }
+      showToast('Logo disimpan');
+      await loadAllData();
+      renderAll();
+    });
+  }
+
+  // ===== RPC =====
   async function createOrder(productId, qty) {
-  const { data, error } = await sb.rpc('create_order_saldo', {
-    p_product_id: productId, p_qty: qty
-  });
-  if (error) { showToast('Gagal order: ' + error.message); return; }
-  showToast('Order dibuat: ' + String(data).slice(0, 8));
-  await loadAllData();
-  renderAll();
+    const { data, error } = await sb.rpc('create_order_saldo', {
+      p_product_id: productId, p_qty: qty
+    });
+    if (error) { showToast('Gagal order: ' + error.message); return; }
+    showToast('Order dibuat: ' + String(data).slice(0, 8));
+
+    await refreshSession();
+    await loadAllData();
+    renderAll();
   }
 
   async function viewCredentials(orderId) {
@@ -434,19 +647,43 @@
   }
 
   async function approveOrder(orderId) {
-    const { error } = await sb.from('orders').update({ status: 'APPROVED' }).eq('id', orderId);
+    const { error } = await sb.rpc('admin_approve_order', { p_order_id: orderId });
     if (error) { showToast('Gagal approve: ' + error.message); return; }
     showToast('Order di-approve');
-    await loadAllData(); renderAll();
+    await refreshSession();
+    await loadAllData();
+    renderAll();
   }
 
   async function rejectOrder(orderId) {
-    const { error } = await sb.from('orders').update({ status: 'REJECTED' }).eq('id', orderId);
+    const { error } = await sb.rpc('admin_reject_order', { p_order_id: orderId });
     if (error) { showToast('Gagal tolak: ' + error.message); return; }
     showToast('Order ditolak');
-    await loadAllData(); renderAll();
+    await refreshSession();
+    await loadAllData();
+    renderAll();
   }
 
+  async function adjustBalance(userId, delta) {
+    const { data, error } = await sb.rpc('admin_adjust_balance', {
+      p_user_id: userId, p_delta: delta
+    });
+    if (error) { showToast('Gagal ubah saldo: ' + error.message); return; }
+    showToast('Saldo diubah: ' + formatIDR(data));
+    await loadAllData();
+    renderAll();
+  }
+
+  async function deleteProduct(productId) {
+    if (!confirm('Hapus produk ini? Stok terkait juga akan terhapus.')) return;
+    const { error } = await sb.rpc('admin_delete_product', { p_id: productId });
+    if (error) { showToast('Gagal hapus: ' + error.message); return; }
+    showToast('Produk dihapus');
+    await loadAllData();
+    renderAll();
+  }
+
+  // ===== MODAL =====
   function openModal(title, html) {
     const overlay = $('modalOverlay');
     if (!overlay) return;
@@ -467,6 +704,7 @@
     document.body.style.overflow = '';
   }
 
+  // ===== NAV =====
   function switchTab(tab) {
     if (tab === 'admin' && currentProfile?.role !== 'admin') tab = 'home';
     activeTab = tab;
@@ -487,13 +725,14 @@
     document.querySelectorAll('#adminSubTabs .admin-tab-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.adminTab === sub);
     });
-    ['overview','payments','products'].forEach(p => {
+    ['overview','payments','customers','products','announcements','qris','webhook','branding'].forEach(p => {
       const panel = $('admin-panel-' + p);
       if (panel) panel.classList.toggle('hidden', p !== sub);
     });
     renderAdminPanels();
   }
 
+  // ===== EVENTS =====
   function bindEvents() {
     $('authTabLogin')?.addEventListener('click', () => {
       $('authTabLogin').classList.add('active');
@@ -542,6 +781,12 @@
       renderCatalog();
     });
 
+    $('btnSyncBalance')?.addEventListener('click', async () => {
+      await refreshSession();
+      renderAll();
+      showToast('Saldo disinkronkan');
+    });
+
     $('modalClose')?.addEventListener('click', closeModal);
 
     document.body.addEventListener('click', async (e) => {
@@ -567,11 +812,24 @@
       const rejectBtn = e.target.closest('[data-reject-order]');
       if (rejectBtn) { await rejectOrder(rejectBtn.dataset.rejectOrder); return; }
 
+      const balBtn = e.target.closest('[data-bal-id]');
+      if (balBtn) {
+        await adjustBalance(balBtn.dataset.balId, parseInt(balBtn.dataset.delta, 10));
+        return;
+      }
+
+      const editProdBtn = e.target.closest('[data-edit-prod]');
+      if (editProdBtn) { openProductModal(editProdBtn.dataset.editProd); return; }
+
+      const deleteProdBtn = e.target.closest('[data-delete-prod]');
+      if (deleteProdBtn) { await deleteProduct(deleteProdBtn.dataset.deleteProd); return; }
+
       const adminShortcut = e.target.closest('#btnProfileAdminShortcut');
       if (adminShortcut) { switchTab('admin'); return; }
     });
   }
 
+  // ===== BOOT =====
   async function boot() {
     bindEvents();
     await refreshSession();
