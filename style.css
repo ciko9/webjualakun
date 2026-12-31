@@ -342,3 +342,30 @@ html, body {
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 .hidden { display: none !important; }
+
+/* Tambahan untuk fitur baru */
+.qris-preview {
+  width: 160px;
+  height: 160px;
+  border-radius: 14px;
+  border: 1px solid rgba(134, 239, 172, 0.34);
+  background: #fff;
+  object-fit: contain;
+  padding: 4px;
+}
+.logo-preview {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(34, 197, 94, 0.42), rgba(7, 17, 12, 0.98));
+  border: 1px solid rgba(134, 239, 172, 0.34);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #bbf7d0;
+}
+.logo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
