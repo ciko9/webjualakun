@@ -68,16 +68,23 @@
   }
 
   async function doLogin(email, password) {
-    const { error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) { showToast('Login gagal: ' + error.message); return; }
-    await refreshSession();
-    if (currentProfile) {
-      showToast('Masuk sebagai ' + currentProfile.username);
-      switchTab(currentProfile.role === 'admin' ? 'admin' : 'home');
-      await loadAllData();
-      renderAll();
-    }
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) { showToast('Login gagal: ' + error.message); return; }
+
+  await refreshSession();
+
+  // DEBUG: tampilkan status di layar
+  showToast('User: ' + (currentUser ? 'ADA' : 'NULL') + ' | Profile: ' + (currentProfile ? 'ADA' : 'NULL'));
+
+  if (currentProfile) {
+    showToast('Masuk sebagai ' + currentProfile.username);
+    switchTab(currentProfile.role === 'admin' ? 'admin' : 'home');
+    await loadAllData();
+    renderAll();
+  } else {
+    showToast('Profile tidak ditemukan — jalankan SQL backfill');
   }
+}
 
   async function doRegister(email, password, username) {
     const { data, error } = await sb.auth.signUp({
