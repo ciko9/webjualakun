@@ -420,7 +420,7 @@
   showToast('Order dibuat: ' + String(data).slice(0, 8));
   await loadAllData();
   renderAll();
-}
+  }
 
   async function viewCredentials(orderId) {
     const { data, error } = await sb.rpc('get_order_credentials', { p_order_id: orderId });
