@@ -1,0 +1,496 @@
+(() => {
+  'use strict';
+
+  const SUPABASE_URL = 'https://wyuufidwomnajaykehmb.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_XNPPxATJVt3_Fc78Qv6aww_TMeZoPKF';
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  let currentUser = null;
+  let currentProfile = null;
+  let productsCache = [];
+  let ordersCache = [];
+  let settingsCache = {};
+  let activeTab = 'home';
+  let activeAdminTab = 'overview';
+  let activeFolder = 'Semua';
+  let searchQuery = '';
+
+  const $ = (id) => document.getElementById(id);
+  const formatIDR = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+  const escapeHtml = (s) => String(s || '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  function showToast(msg) {
+    const wrap = $('toastWrap'); if (!wrap) return;
+    const el = document.createElement('div');
+    el.className = 'toast-pill'; el.textContent = msg;
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
+  }
+
+  function copySafe(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+      showToast('Disalin ke clipboard');
+    } catch (_) { showToast('Gagal menyalin'); }
+  }
+
+  // ===== AUTH =====
+  async function refreshSession() {
+    const { data: { session } } = await sb.auth.getSession();
+    currentUser = session?.user || null;
+    if (currentUser) {
+      const { data: prof } = await sb.from('profiles')
+        .select('*').eq('id', currentUser.id).single();
+      currentProfile = prof || null;
+    } else {
+      currentProfile = null;
+    }
+    syncAuthGate();
+  }
+
+  function syncAuthGate() {
+    const gate = $('authGate');
+    const modal = $('modalOverlay');
+    const loggedIn = Boolean(currentUser && currentProfile);
+    gate.classList.toggle('hidden', loggedIn);
+    gate.style.pointerEvents = loggedIn ? 'none' : 'auto';
+    if (modal) modal.classList.add('hidden');
+
+    const isAdm = currentProfile?.role === 'admin';
+    $('navAdminBtn').classList.toggle('hidden', !isAdm);
+    document.querySelector('.bottom-nav').style.setProperty('--nav-cols', isAdm ? '5' : '4');
+    if (!isAdm && activeTab === 'admin') activeTab = 'home';
+  }
+
+  async function doLogin(email, password) {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) { showToast('Login gagal: ' + error.message); return; }
+    await refreshSession();
+    if (currentProfile) {
+      showToast('Masuk sebagai ' + currentProfile.username);
+      switchTab(currentProfile.role === 'admin' ? 'admin' : 'home');
+      await loadAllData();
+      renderAll();
+    }
+  }
+
+  async function doRegister(email, password, username) {
+    const { data, error } = await sb.auth.signUp({
+      email, password,
+      options: { data: { username } }
+    });
+    if (error) { showToast('Daftar gagal: ' + error.message); return; }
+    if (!data.session) {
+      showToast('Cek email untuk verifikasi, lalu login');
+      return;
+    }
+    await refreshSession();
+    showToast('Akun dibuat, selamat datang!');
+    await loadAllData();
+    renderAll();
+  }
+
+  async function doLogout() {
+    await sb.auth.signOut();
+    currentUser = null; currentProfile = null;
+    productsCache = []; ordersCache = []; settingsCache = {};
+    syncAuthGate();
+    showToast('Log out berhasil');
+  }
+
+  // ===== DATA =====
+  async function loadAllData() {
+    const { data: products } = await sb.from('products')
+      .select('*').eq('is_active', true).order('created_at', { ascending: false });
+    productsCache = products || [];
+
+    if (currentUser) {
+      const { data: orders } = await sb.from('orders')
+        .select('*').order('created_at', { ascending: false });
+      ordersCache = orders || [];
+    }
+
+    const { data: settings } = await sb.from('store_settings').select('*');
+    settingsCache = {};
+    (settings || []).forEach(s => { settingsCache[s.key] = s.value; });
+  }
+
+  // ===== RENDER =====
+  function renderAll() {
+    renderHeaderAndBadges();
+    renderFolders();
+    renderCatalog();
+    renderOrders();
+    renderTransactions();
+    renderAdminPanels();
+  }
+
+  function renderHeaderAndBadges() {
+    const u = currentProfile;
+    if (!u) return;
+    $('heroSaldo').textContent = formatIDR(u.balance);
+    $('profileName').textContent = u.username || '-';
+    $('profileEmail').textContent = currentUser?.email || '-';
+    $('profileUsername').textContent = u.username || '-';
+    $('profileEmailRow').textContent = currentUser?.email || '-';
+    $('profileRoleChip').textContent = u.role === 'admin' ? 'ADMIN' : 'MEMBER';
+    $('btnProfileAdminShortcut').classList.toggle('hidden', u.role !== 'admin');
+
+    const waLink = $('waChannelLink');
+    if (waLink) {
+      const raw = settingsCache.wa_channel_url || 'https://whatsapp.com/channel/';
+      waLink.href = /^https?:\/\//i.test(raw) ? raw : 'https://whatsapp.com/channel/';
+    }
+
+    const oBadge = $('ordersNavBadge');
+    oBadge.textContent = String(ordersCache.length);
+    oBadge.classList.toggle('hidden', ordersCache.length === 0);
+  }
+
+  function renderFolders() {
+    const wrap = $('folderPills');
+    const folders = Array.from(new Set(productsCache.map(p => p.category).filter(Boolean)));
+    const list = ['Semua', ...folders];
+    wrap.innerHTML = list.map(f => `
+      <button type="button" class="folder-pill ${activeFolder === f ? 'active' : ''}" data-folder="${escapeHtml(f)}">${escapeHtml(f)}</button>
+    `).join('');
+  }
+
+  function renderCatalog() {
+    const list = $('accountList');
+    let items = productsCache;
+    if (activeFolder !== 'Semua') items = items.filter(p => p.category === activeFolder);
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      items = items.filter(p =>
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q)
+      );
+    }
+    $('catalogCount').textContent = `${items.length} produk`;
+
+    if (items.length === 0) {
+      list.innerHTML = '<div class="surface-card p-5 text-center text-xs text-[#9c958e]">Tidak ada produk.</div>';
+      return;
+    }
+
+    list.innerHTML = items.map(p => `
+      <article class="account-row-card">
+        <div class="thumb-box">
+          ${p.image_url
+            ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}">`
+            : `<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 10h8M8 14h5"/></svg>`}
+        </div>
+        <div class="flex-1 min-w-0 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-[#e6d5c1]">${escapeHtml(p.category)}</div>
+              <h3 class="text-sm font-extrabold text-[#f4f1ec] truncate">${escapeHtml(p.name)}</h3>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-sm font-extrabold text-[#f4f1ec]">${formatIDR(p.unit_price)}</div>
+              <div class="text-[10.5px] text-[#9c958e]">Min ${p.min_qty}</div>
+            </div>
+          </div>
+          <p class="text-[11px] text-[#9c958e] line-clamp-2">${escapeHtml(p.description || '')}</p>
+          <div class="flex gap-2 pt-0.5">
+            <button type="button" class="btn-crimson flex-1 py-1.5 text-xs" data-buy-id="${escapeHtml(p.id)}">Beli</button>
+          </div>
+        </div>
+      </article>
+    `).join('');
+  }
+
+  function renderOrders() {
+    const list = $('ordersList');
+    $('ordersCountChip').textContent = `${ordersCache.length} pesanan`;
+    if (ordersCache.length === 0) {
+      list.innerHTML = '<div class="surface-card p-5 text-center text-xs text-[#9c958e]">Belum ada pesanan.</div>';
+      return;
+    }
+    list.innerHTML = ordersCache.map(o => {
+      const prod = productsCache.find(p => p.id === o.product_id);
+      const badgeCls = o.status === 'APPROVED'
+        ? 'bg-emerald-400/15 text-emerald-300 border-emerald-400/30'
+        : o.status === 'REJECTED' || o.status === 'EXPIRED'
+          ? 'bg-rose-400/15 text-rose-300 border-rose-400/30'
+          : 'bg-amber-400/15 text-amber-300 border-amber-400/30';
+      return `
+        <div class="surface-card p-4 space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="text-xs font-extrabold text-[#f4f1ec]">${escapeHtml(prod?.name || 'Produk')} (x${o.qty})</div>
+              <div class="text-[11px] text-[#9c958e]">${formatIDR(o.total_price)}</div>
+            </div>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeCls}">${escapeHtml(o.status)}</span>
+          </div>
+          ${o.status === 'APPROVED' ? `
+            <button type="button" class="btn-sand w-full py-2 text-xs" data-view-cred="${escapeHtml(o.id)}">Lihat Kredensial</button>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderTransactions() {
+    const list = $('txList');
+    if (ordersCache.length === 0) {
+      list.innerHTML = '<div class="surface-card p-5 text-center text-xs text-[#9c958e]">Belum ada transaksi.</div>';
+      return;
+    }
+    list.innerHTML = ordersCache.map(o => `
+      <div class="surface-card p-3.5 flex items-center justify-between gap-2 text-xs">
+        <div>
+          <div class="font-bold text-[#f4f1ec]">Order ${escapeHtml(o.id.slice(0, 8))}</div>
+          <div class="text-[10.5px] text-[#9c958e]">${new Date(o.created_at).toLocaleString('id-ID')} • ${o.status}</div>
+        </div>
+        <div class="font-extrabold text-rose-300">-${formatIDR(o.total_price)}</div>
+      </div>
+    `).join('');
+  }
+
+  // ===== ADMIN =====
+  async function renderAdminPanels() {
+    if (currentProfile?.role !== 'admin') return;
+    if (activeAdminTab === 'overview') await renderAdminOverview();
+    if (activeAdminTab === 'payments') await renderAdminPayments();
+    if (activeAdminTab === 'products') await renderAdminProducts();
+  }
+
+  async function renderAdminOverview() {
+    const { data: allOrders } = await sb.from('orders').select('*');
+    const done = (allOrders || []).filter(o => o.status === 'APPROVED');
+    const revenue = done.reduce((s, o) => s + Number(o.total_price || 0), 0);
+    const { count: custCount } = await sb.from('profiles')
+      .select('*', { count: 'exact', head: true });
+    $('admin-panel-overview').innerHTML = `
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="surface-card p-3.5"><div class="text-[10.5px] text-[#9c958e]">Total Penjualan</div><div class="text-base font-extrabold text-[#f4f1ec] mt-1">${done.length}</div></div>
+        <div class="surface-card p-3.5"><div class="text-[10.5px] text-[#9c958e]">Total Pelanggan</div><div class="text-base font-extrabold text-[#f4f1ec] mt-1">${custCount || 0}</div></div>
+        <div class="surface-card p-3.5 col-span-2"><div class="text-[10.5px] text-[#9c958e]">Pemasukan</div><div class="text-base font-extrabold text-emerald-300 mt-1">${formatIDR(revenue)}</div></div>
+      </div>
+    `;
+  }
+
+  async function renderAdminPayments() {
+    const { data: pending } = await sb.from('orders')
+      .select('*').eq('status', 'PENDING').order('created_at', { ascending: false });
+    const el = $('admin-panel-payments');
+    if (!pending || pending.length === 0) {
+      el.innerHTML = '<div class="surface-card p-5 text-center text-xs text-[#9c958e]">Tidak ada pembayaran pending.</div>';
+      return;
+    }
+    el.innerHTML = pending.map(o => `
+      <div class="surface-card p-4 space-y-3">
+        <div class="text-xs font-extrabold text-[#f4f1ec]">Order ${escapeHtml(o.id.slice(0, 8))} • ${formatIDR(o.total_price)}</div>
+        <div class="text-[11px] text-[#9c958e]">Qty: ${o.qty} • Status: ${o.status}</div>
+        <div class="flex gap-2">
+          <button type="button" class="btn-sand flex-1 py-2 text-xs" data-accept-order="${escapeHtml(o.id)}">Approve</button>
+          <button type="button" class="btn-ghost flex-1 py-2 text-xs text-rose-300" data-reject-order="${escapeHtml(o.id)}">Tolak</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function renderAdminProducts() {
+    const el = $('admin-panel-products');
+    el.innerHTML = `
+      <div class="surface-card p-3.5">
+        <div class="text-xs font-extrabold text-[#f4f1ec]">Kelola Produk</div>
+        <div class="text-[10.5px] text-[#9c958e] mt-1">Total ${productsCache.length} produk</div>
+      </div>
+      ${productsCache.map(p => `
+        <div class="surface-card p-3.5 text-xs space-y-1">
+          <div class="font-extrabold text-[#f4f1ec]">${escapeHtml(p.name)}</div>
+          <div class="text-[#9c958e]">${escapeHtml(p.category)} • ${formatIDR(p.unit_price)} • Min ${p.min_qty}</div>
+        </div>
+      `).join('')}
+    `;
+  }
+
+  // ===== RPC =====
+  async function createOrder(productId, qty) {
+    const { data, error } = await sb.rpc('create_order', {
+      p_product_id: productId, p_qty: qty
+    });
+    if (error) { showToast('Gagal order: ' + error.message); return; }
+    showToast('Order dibuat: ' + String(data).slice(0, 8));
+    await loadAllData();
+    renderAll();
+  }
+
+  async function viewCredentials(orderId) {
+    const { data, error } = await sb.rpc('get_order_credentials', { p_order_id: orderId });
+    if (error) { showToast('Gagal ambil kredensial: ' + error.message); return; }
+    const text = (data || []).map(r => r.credential_payload).join('\n');
+    openModal('Kredensial (.txt)', `
+      <textarea class="field-input" rows="5" readonly>${escapeHtml(text)}</textarea>
+      <button type="button" class="btn-sand w-full py-2.5 mt-2" id="btnCopyCred">Salin</button>
+    `);
+    $('btnCopyCred')?.addEventListener('click', () => copySafe(text));
+  }
+
+  async function approveOrder(orderId) {
+    const { error } = await sb.from('orders').update({ status: 'APPROVED' }).eq('id', orderId);
+    if (error) { showToast('Gagal approve: ' + error.message); return; }
+    showToast('Order di-approve');
+    await loadAllData(); renderAll();
+  }
+
+  async function rejectOrder(orderId) {
+    const { error } = await sb.from('orders').update({ status: 'REJECTED' }).eq('id', orderId);
+    if (error) { showToast('Gagal tolak: ' + error.message); return; }
+    showToast('Order ditolak');
+    await loadAllData(); renderAll();
+  }
+
+  // ===== MODAL =====
+  function openModal(title, html) {
+    const overlay = $('modalOverlay');
+    $('modalTitle').textContent = title;
+    $('modalBody').innerHTML = html;
+    overlay.classList.remove('hidden');
+    overlay.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    requestAnimationFrame(() => overlay.classList.add('is-open'));
+  }
+  function closeModal() {
+    const overlay = $('modalOverlay');
+    overlay.classList.remove('is-open');
+    overlay.setAttribute('aria-hidden', 'true');
+    setTimeout(() => overlay.classList.add('hidden'), 320);
+    document.body.style.overflow = '';
+  }
+
+  // ===== NAV =====
+  function switchTab(tab) {
+    if (tab === 'admin' && currentProfile?.role !== 'admin') tab = 'home';
+    activeTab = tab;
+    document.querySelectorAll('.view-panel').forEach(el => {
+      const match = el.id === 'view-' + tab;
+      el.classList.toggle('active', match);
+      el.classList.toggle('hidden', !match);
+    });
+    document.querySelectorAll('.nav-item[data-tab]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tab === tab);
+    });
+    renderAll();
+  }
+
+  function switchAdminTab(sub) {
+    activeAdminTab = sub;
+    document.querySelectorAll('#adminSubTabs .admin-tab-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.adminTab === sub);
+    });
+    ['overview','payments','products'].forEach(p => {
+      const panel = $('admin-panel-' + p);
+      if (panel) panel.classList.toggle('hidden', p !== sub);
+    });
+    renderAdminPanels();
+  }
+
+  // ===== EVENTS =====
+  function bindEvents() {
+    $('authTabLogin').addEventListener('click', () => {
+      $('authTabLogin').classList.add('active'); $('authTabRegister').classList.remove('active');
+      $('authLoginForm').classList.remove('hidden'); $('authRegisterForm').classList.add('hidden');
+    });
+    $('authTabRegister').addEventListener('click', () => {
+      $('authTabRegister').classList.add('active'); $('authTabLogin').classList.remove('active');
+      $('authRegisterForm').classList.remove('hidden'); $('authLoginForm').classList.add('hidden');
+    });
+
+    $('authLoginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await doLogin($('loginIdent').value.trim(), $('loginPass').value);
+    });
+
+    $('authRegisterForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await doRegister($('regEmail').value.trim(), $('regPass').value, $('regName').value.trim());
+    });
+
+    document.querySelectorAll('.nav-item[data-tab]').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+    document.querySelectorAll('#adminSubTabs .admin-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchAdminTab(btn.dataset.adminTab));
+    });
+
+    $('btnLogout').addEventListener('click', doLogout);
+
+    $('searchInput')?.addEventListener('input', (e) => {
+      searchQuery = e.target.value; renderCatalog();
+    });
+
+    $('folderPills')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-folder]');
+      if (!btn) return;
+      activeFolder = btn.dataset.folder; renderFolders(); renderCatalog();
+    });
+
+    $('modalClose')?.addEventListener('click', closeModal);
+
+    document.body.addEventListener('click', async (e) => {
+      const buyBtn = e.target.closest('[data-buy-id]');
+      if (buyBtn) {
+        const pid = buyBtn.dataset.buyId;
+        const prod = productsCache.find(p => p.id === pid);
+        if (!prod) return;
+        const qtyStr = prompt(`Jumlah (min ${prod.min_qty}):`, prod.min_qty);
+        if (!qtyStr) return;
+        const qty = parseInt(qtyStr, 10);
+        if (!qty || qty < prod.min_qty) { showToast('Jumlah tidak valid'); return; }
+        await createOrder(pid, qty);
+        return;
+      }
+      const credBtn = e.target.closest('[data-view-cred]');
+      if (credBtn) { await viewCredentials(credBtn.dataset.viewCred); return; }
+
+      const acceptBtn = e.target.closest('[data-accept-order]');
+      if (acceptBtn) { await approveOrder(acceptBtn.dataset.acceptOrder); return; }
+
+      const rejectBtn = e.target.closest('[data-reject-order]');
+      if (rejectBtn) { await rejectOrder(rejectBtn.dataset.rejectOrder); return; }
+
+      const adminShortcut = e.target.closest('#btnProfileAdminShortcut');
+      if (adminShortcut) { switchTab('admin'); return; }
+    });
+  }
+
+  // ===== BOOT =====
+  async function boot() {
+    bindEvents();
+    await refreshSession();
+    if (currentUser) await loadAllData();
+    renderAll();
+
+    const splash = $('splashScreen');
+    setTimeout(() => {
+      splash?.classList.add('is-leaving');
+      setTimeout(() => splash?.classList.add('hidden'), 500);
+    }, 1550);
+
+    sb.auth.onAuthStateChange(async (event) => {
+      if (event === 'SIGNED_OUT') {
+        currentUser = null; currentProfile = null;
+        syncAuthGate();
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        await refreshSession();
+        await loadAllData();
+        renderAll();
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
