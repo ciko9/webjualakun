@@ -413,14 +413,14 @@
   }
 
   async function createOrder(productId, qty) {
-    const { data, error } = await sb.rpc('create_order', {
-      p_product_id: productId, p_qty: qty
-    });
-    if (error) { showToast('Gagal order: ' + error.message); return; }
-    showToast('Order dibuat: ' + String(data).slice(0, 8));
-    await loadAllData();
-    renderAll();
-  }
+  const { data, error } = await sb.rpc('create_order_saldo', {
+    p_product_id: productId, p_qty: qty
+  });
+  if (error) { showToast('Gagal order: ' + error.message); return; }
+  showToast('Order dibuat: ' + String(data).slice(0, 8));
+  await loadAllData();
+  renderAll();
+}
 
   async function viewCredentials(orderId) {
     const { data, error } = await sb.rpc('get_order_credentials', { p_order_id: orderId });
