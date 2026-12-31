@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>KOO MARKET V3 • Roblox Account Store</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Splash -->
+  <section id="splashScreen" class="splash-gate" aria-label="Memuat KOO MARKET V3">
+    <div class="splash-card space-y-4">
+      <div id="splashLogoFrame" class="splash-logo-frame">
+        <svg viewBox="0 0 24 24" class="w-11 h-11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2 4 6.5v11L12 22l8-4.5v-11L12 2Z"/>
+          <path d="M9 12h6M12 9v6"/>
+        </svg>
+      </div>
+      <div class="space-y-1">
+        <div class="text-sm font-black tracking-[0.22em] uppercase text-[#dcfce7]">MARKET KOO STR</div>
+        <div class="text-[11px] text-[#9db8a8]">Memuat vault akun &amp; sinkronisasi stok...</div>
+      </div>
+      <div class="splash-progress-track">
+        <div id="splashProgressBar" class="splash-progress-fill"></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="toastWrap" class="toast-wrap" aria-live="polite"></div>
+
+  <!-- Auth Gate -->
+  <section id="authGate" class="auth-gate" aria-label="Masuk atau Buat Akun">
+    <div class="auth-card space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-[24px] font-extrabold tracking-tight leading-none text-[#f4f1ec]">KOO</div>
+          <span class="brand-bar"></span>
+        </div>
+        <span class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#7f1d1d]/45 text-[#e6d5c1] border border-[#e6d5c1]/25">
+          MARKET V3
+        </span>
+      </div>
+
+      <div>
+        <h1 class="text-base font-extrabold text-[#f4f1ec]">Masuk atau Buat Akun</h1>
+        <p class="text-[11.5px] text-[#9c958e] mt-0.5">Login diperlukan untuk mengakses saldo, katalog, dan pesanan Anda.</p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#0a0a0d] border border-white/10">
+        <button type="button" id="authTabLogin" class="auth-tab active">Masuk</button>
+        <button type="button" id="authTabRegister" class="auth-tab">Buat Akun</button>
+      </div>
+
+      <form id="authLoginForm" class="space-y-3 text-xs">
+        <div class="space-y-1">
+          <label for="loginIdent" class="text-[11px] font-semibold text-[#e6d5c1] block">Email</label>
+          <input type="email" id="loginIdent" class="field-input" placeholder="pembeli@koomarket.id" required>
+        </div>
+        <div class="space-y-1">
+          <label for="loginPass" class="text-[11px] font-semibold text-[#e6d5c1] block">Password</label>
+          <input type="password" id="loginPass" class="field-input" placeholder="Masukkan password" required>
+        </div>
+        <button type="submit" class="btn-crimson w-full py-3">Masuk</button>
+      </form>
+
+      <form id="authRegisterForm" class="hidden space-y-3 text-xs">
+        <div class="space-y-1">
+          <label for="regName" class="text-[11px] font-semibold text-[#e6d5c1] block">Nama Lengkap</label>
+          <input type="text" id="regName" class="field-input" placeholder="Contoh: Rafi Pratama" required>
+        </div>
+        <div class="space-y-1">
+          <label for="regEmail" class="text-[11px] font-semibold text-[#e6d5c1] block">Email</label>
+          <input type="email" id="regEmail" class="field-input" placeholder="rafi@koomarket.id" required>
+        </div>
+        <div class="space-y-1">
+          <label for="regPass" class="text-[11px] font-semibold text-[#e6d5c1] block">Password</label>
+          <input type="password" id="regPass" class="field-input" placeholder="Minimal 6 karakter" minlength="6" required>
+        </div>
+        <button type="submit" class="btn-sand w-full py-3">Buat Akun &amp; Masuk</button>
+      </form>
+    </div>
+  </section>
+
+  <div class="app-shell">
+    <header class="flex items-center justify-between py-4 mb-1">
+      <div>
+        <div class="text-[22px] font-extrabold tracking-tight leading-none text-[#f4f1ec]">KOO</div>
+        <span class="brand-bar"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" id="btnNotif" class="icon-btn" aria-label="Notifikasi">
+          <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="bellBadge" class="bell-badge hidden">0</span>
+        </button>
+        <button type="button" id="btnMenu" class="icon-btn" aria-label="Profil dan Menu">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- BERANDA -->
+    <main id="view-home" class="view-panel active space-y-4">
+      <section class="hero-card">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold text-[#f5e6d8]/95">Saldo anda</span>
+          </div>
+        </div>
+        <div id="heroSaldo" class="text-[32px] font-extrabold tracking-tight text-white mt-3 leading-none">Rp 0</div>
+      </section>
+
+      <section class="wa-channel-card" aria-label="Saluran WhatsApp KOO STR">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="wa-channel-badge">
+            <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#86efac]">Saluran WhatsApp</div>
+            <p class="text-[11px] text-[#e6f7ed] leading-snug mt-0.5">
+              Butuh bantuan atau cek stok? Gabung saluran kami.
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-col gap-1 shrink-0">
+          <a id="waChannelLink" href="https://whatsapp.com/channel/" target="_blank" rel="noopener noreferrer" class="btn-sand py-1.5 px-3 text-[11px] text-center whitespace-nowrap">
+            Buka
+          </a>
+        </div>
+      </section>
+
+      <section class="space-y-2.5">
+        <input type="search" id="searchInput" class="field-input" placeholder="Cari akun Roblox, kategori, atau deskripsi...">
+        <div id="folderPills" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+      </section>
+
+      <section class="space-y-2.5">
+        <div class="flex items-center justify-between px-0.5">
+          <h2 class="text-sm font-bold text-[#f4f1ec]">Katalog Akun</h2>
+          <span id="catalogCount" class="text-[11px] text-[#9c958e]">0 produk</span>
+        </div>
+        <div id="accountList" class="space-y-3"></div>
+      </section>
+    </main>
+
+    <!-- PESANAN -->
+    <main id="view-orders" class="view-panel hidden space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-extrabold text-[#f4f1ec]">Pesanan Anda</h2>
+          <p class="text-[11px] text-[#9c958e]">Status dan kredensial .txt</p>
+        </div>
+        <span id="ordersCountChip" class="spec-chip">0 pesanan</span>
+      </div>
+      <div id="ordersList" class="space-y-3"></div>
+    </main>
+
+    <!-- TRANSAKSI -->
+    <main id="view-tx" class="view-panel hidden space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-extrabold text-[#f4f1ec]">Transaksi</h2>
+          <p class="text-[11px] text-[#9c958e]">Mutasi pembelian</p>
+        </div>
+      </div>
+      <div id="txList" class="space-y-2.5"></div>
+    </main>
+
+    <!-- PROFIL -->
+    <main id="view-profile" class="view-panel hidden space-y-3">
+      <div class="surface-card p-4 space-y-3">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <div id="profileName" class="text-base font-extrabold text-[#f4f1ec]">-</div>
+            <div id="profileEmail" class="text-xs text-[#9c958e]">-</div>
+          </div>
+          <span id="profileRoleChip" class="spec-chip">MEMBER</span>
+        </div>
+        <div class="space-y-2 pt-2 border-t border-white/10 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[#9c958e]">Username</span>
+            <span id="profileUsername" class="font-bold text-[#f4f1ec]">-</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[#9c958e]">Email</span>
+            <span id="profileEmailRow" class="font-bold text-[#f4f1ec]">-</span>
+          </div>
+        </div>
+        <button type="button" id="btnProfileAdminShortcut" class="btn-sand w-full py-2.5 hidden">
+          Buka Dashboard Admin
+        </button>
+        <button type="button" id="btnLogout" class="btn-ghost w-full py-2.5 text-rose-300 border-rose-500/30">
+          Log Out
+        </button>
+      </div>
+    </main>
+
+    <!-- ADMIN -->
+    <main id="view-admin" class="view-panel hidden space-y-3">
+      <div class="surface-card p-3.5 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-extrabold text-[#f4f1ec]">Dashboard Admin</h2>
+            <p class="text-[11px] text-[#9c958e]">KPI, approval, produk</p>
+          </div>
+          <span class="spec-chip text-emerald-300 border-emerald-400/30">ADMIN</span>
+        </div>
+        <div id="adminSubTabs" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button type="button" class="admin-tab-btn active" data-admin-tab="overview">Ringkasan</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="payments">Pembayaran</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="products">Produk</button>
+        </div>
+      </div>
+
+      <section id="admin-panel-overview" class="space-y-3"></section>
+      <section id="admin-panel-payments" class="hidden space-y-3"></section>
+      <section id="admin-panel-products" class="hidden space-y-3"></section>
+    </main>
+
+    <footer class="brand-footer space-y-1">
+      <div class="text-xs font-extrabold tracking-wider uppercase text-[#86efac]">Powered by KOO STR</div>
+      <p class="text-[10.5px] text-[#9db8a8] leading-relaxed">
+        Vault akun Roblox otomatis &amp; terkurasi.
+      </p>
+    </footer>
+  </div>
+
+  <!-- Bottom Nav -->
+  <nav class="bottom-nav" aria-label="Navigasi Utama">
+    <button type="button" class="nav-item active" data-tab="home">
+      <span class="ico-wrap">
+        <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z"/></svg>
+      </span>
+      <span>Beranda</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="orders">
+      <span class="ico-wrap">
+        <svg viewBox="0 0 24 24"><path d="M6 7h12l1 13H5L6 7Z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/></svg>
+        <span id="ordersNavBadge" class="nav-badge hidden">0</span>
+      </span>
+      <span>Pesanan</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="tx">
+      <span class="ico-wrap">
+        <svg viewBox="0 0 24 24"><path d="M7 17 17 7M17 7H8M17 7v9"/></svg>
+      </span>
+      <span>Transaksi</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="profile">
+      <span class="ico-wrap">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+      </span>
+      <span>Profil</span>
+    </button>
+    <button type="button" class="nav-item hidden" id="navAdminBtn" data-tab="admin">
+      <span class="ico-wrap">
+        <svg viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7l-8-4Z"/></svg>
+      </span>
+      <span>Admin</span>
+    </button>
+  </nav>
+
+  <!-- Modal -->
+  <div id="modalOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="modalTitle" class="text-sm font-extrabold text-[#f4f1ec]">Modal</h3>
+        <button type="button" id="modalClose" aria-label="Tutup modal" class="btn-ghost py-1 px-2.5 text-xs">✕ Tutup</button>
+      </div>
+      <div id="modalBody" class="space-y-3 text-xs"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
