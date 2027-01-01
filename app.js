@@ -10,6 +10,8 @@
   let productsCache = [];
   let ordersCache = [];
   let settingsCache = {};
+  let pendingApprovalsCache = [];
+  let webhookLogsCache = [];
   let activeTab = 'home';
   let activeAdminTab = 'overview';
   let activeFolder = 'Semua';
@@ -38,6 +40,15 @@
       document.execCommand('copy'); document.body.removeChild(ta);
       showToast('Disalin ke clipboard');
     } catch (_) { showToast('Gagal menyalin'); }
+  }
+
+  function readFileDataURL(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ''));
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
   }
 
   // ===== AUTH =====
@@ -152,8 +163,7 @@
     const email = String(emailOptional || '').trim() || `${uname}@koomarket.id`;
 
     const { data, error } = await sb.auth.signUp({
-      email,
-      password,
+      email, password,
       options: { data: { username: uname } }
     });
 
@@ -188,6 +198,7 @@
     await sb.auth.signOut();
     currentUser = null; currentProfile = null;
     productsCache = []; ordersCache = []; settingsCache = {};
+    pendingApprovalsCache = []; webhookLogsCache = [];
     syncAuthGate();
     showToast('Log out berhasil');
   }
@@ -195,22 +206,28 @@
   // ===== DATA =====
   async function loadAllData() {
     try {
-      const { data: products, error: prodErr } = await sb.from('products')
+      const { data: products } = await sb.from('products')
         .select('*').eq('is_active', true).order('created_at', { ascending: false });
-      if (prodErr) console.error('products error:', prodErr);
       productsCache = products || [];
 
       if (currentUser) {
-        const { data: orders, error: ordErr } = await sb.from('orders')
+        const { data: orders } = await sb.from('orders')
           .select('*').order('created_at', { ascending: false });
-        if (ordErr) console.error('orders error:', ordErr);
         ordersCache = orders || [];
       }
 
-      const { data: settings, error: setErr } = await sb.from('store_settings').select('*');
-      if (setErr) console.error('settings error:', setErr);
+      const { data: settings } = await sb.from('store_settings').select('*');
       settingsCache = {};
       (settings || []).forEach(s => { settingsCache[s.key] = s.value; });
+
+      if (currentProfile?.role === 'admin') {
+        const { data: pending } = await sb.rpc('admin_list_pending');
+        pendingApprovalsCache = pending || [];
+
+        const { data: logs } = await sb.from('webhook_logs')
+          .select('*').order('created_at', { ascending: false }).limit(35);
+        webhookLogsCache = logs || [];
+      }
     } catch (e) {
       console.error('loadAllData error:', e);
     }
@@ -247,9 +264,7 @@
     const banner = $('announceBanner');
     if (banner && settingsCache.announcement) {
       const ann = settingsCache.announcement;
-      const title = ann.title || 'Pengumuman';
-      const msg = ann.message || '';
-      $('announceBannerText').textContent = `${title} — ${msg}`;
+      $('announceBannerText').textContent = `${ann.title || 'Pengumuman'} — ${ann.message || ''}`;
       banner.classList.remove('hidden');
     } else if (banner) {
       banner.classList.add('hidden');
@@ -350,13 +365,16 @@
           <div class="flex items-start justify-between gap-2">
             <div>
               <div class="text-xs font-extrabold text-[#f4f1ec]">${escapeHtml(prod?.name || 'Produk')} (x${o.qty})</div>
-              <div class="text-[11px] text-[#9c958e]">${formatIDR(o.total_price)}</div>
+              <div class="text-[11px] text-[#9c958e]">${formatIDR(o.total_price)} • ${escapeHtml(o.payment_method || 'SALDO')}</div>
               ${isAdminView ? `<div class="text-[10px] text-[#9c958e]">Pembeli: ${escapeHtml(o.user_id.slice(0, 8))}</div>` : ''}
             </div>
             <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeCls}">${escapeHtml(o.status)}</span>
           </div>
           ${o.status === 'APPROVED' ? `
             <button type="button" class="btn-sand w-full py-2 text-xs" data-view-cred="${escapeHtml(o.id)}">Lihat Kredensial</button>
+          ` : ''}
+          ${o.proof_url ? `
+            <button type="button" class="btn-ghost w-full py-2 text-xs" data-view-proof-url="${escapeHtml(o.proof_url)}">Lihat Bukti TF</button>
           ` : ''}
         </div>
       `;
@@ -411,20 +429,30 @@
   }
 
   async function renderAdminPayments() {
-    const { data: pending } = await sb.from('orders')
-      .select('*').eq('status', 'PENDING').order('created_at', { ascending: false });
     const el = $('admin-panel-payments');
-    if (!pending || pending.length === 0) {
+    const pending = pendingApprovalsCache || [];
+    if (pending.length === 0) {
       el.innerHTML = '<div class="surface-card p-5 text-center text-xs text-[#9c958e]">Tidak ada pembayaran pending.</div>';
       return;
     }
-    el.innerHTML = pending.map(o => `
+    el.innerHTML = pending.map(p => `
       <div class="surface-card p-4 space-y-3">
-        <div class="text-xs font-extrabold text-[#f4f1ec]">Order ${escapeHtml(o.id.slice(0, 8))} • ${formatIDR(o.total_price)}</div>
-        <div class="text-[11px] text-[#9c958e]">Qty: ${o.qty} • Status: ${o.status}</div>
+        <div class="flex items-start gap-3">
+          <img src="${escapeHtml(p.proof_url || '')}" alt="Bukti TF" class="w-16 h-16 rounded-xl object-cover border border-white/15 shrink-0 bg-white">
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-extrabold text-[#f4f1ec]">${p.type === 'topup' ? 'Top Up Saldo' : 'Order QRIS'}</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30">Pending</span>
+            </div>
+            <div class="text-[11px] text-[#e6d5c1]">Username: <strong class="text-[#f4f1ec]">@${escapeHtml(p.username || '-')}</strong></div>
+            <div class="text-[10.5px] text-[#9c958e] truncate">Email: ${escapeHtml(p.contact_email || '-')}</div>
+            <div class="text-[11px] text-[#f4f1ec] font-semibold">${escapeHtml(p.label || '-')}</div>
+            <div class="text-[11px] font-extrabold text-[#e6d5c1]">Total: ${formatIDR(p.amount)}</div>
+          </div>
+        </div>
         <div class="flex gap-2">
-          <button type="button" class="btn-sand flex-1 py-2 text-xs" data-accept-order="${escapeHtml(o.id)}">Approve</button>
-          <button type="button" class="btn-ghost flex-1 py-2 text-xs text-rose-300" data-reject-order="${escapeHtml(o.id)}">Tolak</button>
+          <button type="button" class="btn-sand flex-1 py-2 text-xs" data-accept-pending="${escapeHtml(p.id)}">Approve</button>
+          <button type="button" class="btn-ghost flex-1 py-2 text-xs text-rose-300" data-reject-pending="${escapeHtml(p.id)}">Tolak</button>
         </div>
       </div>
     `).join('');
@@ -580,11 +608,21 @@
   async function renderAdminWebhook() {
     const el = $('admin-panel-webhook');
     const wh = settingsCache.webhook || {};
+    const logs = webhookLogsCache || [];
     el.innerHTML = `
       <div class="surface-card p-4 space-y-3 text-xs">
         <div class="font-extrabold text-[#f4f1ec]">Webhook</div>
         <input type="text" id="whUrl" class="field-input" placeholder="URL webhook" value="${escapeHtml(wh.url || '')}">
         <button type="button" id="btnSaveWh" class="btn-sand w-full py-2.5">Simpan Webhook</button>
+        <div class="pt-2 border-t border-white/10 space-y-1.5">
+          <div class="font-bold text-[#e6d5c1]">Log (${logs.length})</div>
+          ${logs.length === 0 ? '<div class="text-[#9c958e]">Belum ada log.</div>' : logs.map(l => `
+            <div class="rounded-xl bg-black/35 border border-white/5 p-2 text-[10.5px]">
+              <div class="flex justify-between"><span class="font-bold text-[#f4f1ec]">${escapeHtml(l.event)}</span><span class="${l.status === 'sent' ? 'text-emerald-300' : 'text-rose-300'}">${escapeHtml(l.status)}</span></div>
+              <div class="text-[#9c958e]">${escapeHtml(l.detail || '')}</div>
+            </div>
+          `).join('')}
+        </div>
       </div>
     `;
     $('btnSaveWh')?.addEventListener('click', async () => {
@@ -622,22 +660,141 @@
     });
   }
 
-  // ===== RPC =====
-  async function createOrder(productId, qty) {
-    const { data, error } = await sb.rpc('create_order_saldo', {
-      p_product_id: productId, p_qty: qty
-    });
-    if (error) { showToast('Gagal order: ' + error.message); return; }
-    showToast('Order dibuat: ' + String(data).slice(0, 8));
+  // ===== BUY MODAL =====
+  function openBuyModal(productId) {
+    const prod = productsCache.find(p => p.id === productId);
+    if (!prod) return;
+    const u = currentProfile;
+    let qty = prod.min_qty || 1;
+    let method = 'saldo';
+    let proofUrl = '';
 
-    await refreshSession();
-    await loadAllData();
-    renderAll();
+    openModal(`Beli • ${prod.name}`, `
+      <div class="space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[#9c958e]">Jumlah</div>
+            <div class="text-[10.5px] text-[#e6d5c1]">Min ${prod.min_qty}</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="qtyDec" class="btn-ghost py-1 px-2.5">-</button>
+            <span id="qtyNum" class="font-extrabold text-sm min-w-[24px] text-center">${qty}</span>
+            <button type="button" id="qtyInc" class="btn-ghost py-1 px-2.5">+</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" id="optQris" class="pay-choice">
+            <div class="font-extrabold text-[#f4f1ec]">QRIS Manual</div>
+            <div class="text-[10.5px] text-[#9c958e]">Upload bukti TF</div>
+          </button>
+          <button type="button" id="optSaldo" class="pay-choice active">
+            <div class="font-extrabold text-[#f4f1ec]">Saldo Web</div>
+            <div class="text-[10.5px] text-[#e6d5c3]">${formatIDR(u.balance)}</div>
+          </button>
+        </div>
+        <div id="qrisArea" class="surface-card p-3 space-y-2 hidden">
+          ${settingsCache.qris_image ? `<img src="${escapeHtml(settingsCache.qris_image)}" alt="QRIS" class="w-40 h-40 mx-auto rounded-xl bg-white p-1.5 object-contain">` : '<div class="text-[#9c958e]">QRIS belum diatur admin</div>'}
+          <input type="file" id="buyProofInput" accept="image/*" class="field-input text-[11px]">
+        </div>
+        <div class="surface-card p-3 text-xs">
+          <div class="flex justify-between"><span class="text-[#9c958e]">Total Bayar</span><span id="buyTotal" class="font-extrabold text-[#e6d5c3]">${formatIDR(prod.unit_price * qty)}</span></div>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" class="btn-ghost py-3 px-4" id="btnCancelBuy">Batal</button>
+          <button type="button" id="btnConfirmBuy" class="btn-crimson flex-1 py-3">Konfirmasi</button>
+        </div>
+      </div>
+    `);
+
+    const refresh = () => {
+      $('qtyNum').textContent = String(qty);
+      $('buyTotal').textContent = formatIDR(prod.unit_price * qty);
+    };
+
+    $('qtyDec')?.addEventListener('click', () => { qty = Math.max(prod.min_qty, qty - 1); refresh(); });
+    $('qtyInc')?.addEventListener('click', () => { qty = qty + 1; refresh(); });
+    $('optQris')?.addEventListener('click', () => {
+      method = 'qris';
+      $('optQris').classList.add('active');
+      $('optSaldo').classList.remove('active');
+      $('qrisArea').classList.remove('hidden');
+    });
+    $('optSaldo')?.addEventListener('click', () => {
+      method = 'saldo';
+      $('optSaldo').classList.add('active');
+      $('optQris').classList.remove('active');
+      $('qrisArea').classList.add('hidden');
+    });
+    $('buyProofInput')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (f) proofUrl = await readFileDataURL(f);
+    });
+    $('btnCancelBuy')?.addEventListener('click', closeModal);
+
+    $('btnConfirmBuy')?.addEventListener('click', async () => {
+      if (method === 'saldo') {
+        const { data, error } = await sb.rpc('create_order_saldo', {
+          p_product_id: productId, p_qty: qty
+        });
+        if (error) { showToast('Gagal: ' + error.message); return; }
+        showToast('Order dibuat: ' + String(data).slice(0, 8));
+      } else {
+        if (!proofUrl) { showToast('Upload bukti TF dulu'); return; }
+        const { data, error } = await sb.rpc('create_order_qris', {
+          p_product_id: productId, p_qty: qty, p_proof_url: proofUrl
+        });
+        if (error) { showToast('Gagal: ' + error.message); return; }
+        showToast('Bukti TF dikirim, menunggu admin');
+      }
+      closeModal();
+      await refreshSession();
+      await loadAllData();
+      renderAll();
+    });
   }
 
+  // ===== TOP UP MODAL =====
+  function openTopupModal() {
+    let proofUrl = '';
+    openModal('Top Up Saldo', `
+      <div class="space-y-3">
+        <div class="grid grid-cols-5 gap-1.5">
+          <button type="button" class="btn-ghost py-2 text-[10.5px]" data-preset="5000">5rb</button>
+          <button type="button" class="btn-ghost py-2 text-[10.5px]" data-preset="25000">25rb</button>
+          <button type="button" class="btn-ghost py-2 text-[10.5px]" data-preset="50000">50rb</button>
+          <button type="button" class="btn-ghost py-2 text-[10.5px]" data-preset="100000">100rb</button>
+          <button type="button" class="btn-ghost py-2 text-[10.5px]" data-preset="250000">250rb</button>
+        </div>
+        <input type="number" id="topupAmt" class="field-input" value="5000" min="5000" step="1000">
+        ${settingsCache.qris_image ? `<img src="${escapeHtml(settingsCache.qris_image)}" alt="QRIS" class="w-40 h-40 mx-auto rounded-xl bg-white p-1.5 object-contain">` : ''}
+        <input type="file" id="topupProof" accept="image/*" class="field-input text-[11px]">
+        <button type="button" id="btnConfirmTopup" class="btn-sand w-full py-3">Kirim Bukti Top Up</button>
+      </div>
+    `);
+    document.querySelectorAll('[data-preset]').forEach(b => {
+      b.addEventListener('click', () => { $('topupAmt').value = b.dataset.preset; });
+    });
+    $('topupProof')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (f) proofUrl = await readFileDataURL(f);
+    });
+    $('btnConfirmTopup')?.addEventListener('click', async () => {
+      const amt = Number($('topupAmt').value || 0);
+      if (amt < 5000) { showToast('Minimal Rp 5.000'); return; }
+      if (!proofUrl) { showToast('Upload bukti TF'); return; }
+      const { error } = await sb.rpc('create_topup', { p_amount: amt, p_proof_url: proofUrl });
+      if (error) { showToast('Gagal: ' + error.message); return; }
+      showToast('Top up dikirim, menunggu admin');
+      closeModal();
+      await loadAllData();
+      renderAll();
+    });
+  }
+
+  // ===== RPC ACTIONS =====
   async function viewCredentials(orderId) {
     const { data, error } = await sb.rpc('get_order_credentials', { p_order_id: orderId });
-    if (error) { showToast('Gagal ambil kredensial: ' + error.message); return; }
+    if (error) { showToast('Gagal: ' + error.message); return; }
     const text = (data || []).map(r => r.credential_payload).join('\n');
     openModal('Kredensial (.txt)', `
       <textarea class="field-input" rows="5" readonly>${escapeHtml(text)}</textarea>
@@ -646,19 +803,19 @@
     $('btnCopyCred')?.addEventListener('click', () => copySafe(text));
   }
 
-  async function approveOrder(orderId) {
-    const { error } = await sb.rpc('admin_approve_order', { p_order_id: orderId });
-    if (error) { showToast('Gagal approve: ' + error.message); return; }
-    showToast('Order di-approve');
+  async function approvePending(pendingId) {
+    const { error } = await sb.rpc('admin_approve_pending', { p_pending_id: pendingId });
+    if (error) { showToast('Gagal: ' + error.message); return; }
+    showToast('Pending di-approve');
     await refreshSession();
     await loadAllData();
     renderAll();
   }
 
-  async function rejectOrder(orderId) {
-    const { error } = await sb.rpc('admin_reject_order', { p_order_id: orderId });
-    if (error) { showToast('Gagal tolak: ' + error.message); return; }
-    showToast('Order ditolak');
+  async function rejectPending(pendingId) {
+    const { error } = await sb.rpc('admin_reject_pending', { p_pending_id: pendingId });
+    if (error) { showToast('Gagal: ' + error.message); return; }
+    showToast('Pending ditolak');
     await refreshSession();
     await loadAllData();
     renderAll();
@@ -668,16 +825,16 @@
     const { data, error } = await sb.rpc('admin_adjust_balance', {
       p_user_id: userId, p_delta: delta
     });
-    if (error) { showToast('Gagal ubah saldo: ' + error.message); return; }
-    showToast('Saldo diubah: ' + formatIDR(data));
+    if (error) { showToast('Gagal: ' + error.message); return; }
+    showToast('Saldo: ' + formatIDR(data));
     await loadAllData();
     renderAll();
   }
 
   async function deleteProduct(productId) {
-    if (!confirm('Hapus produk ini? Stok terkait juga akan terhapus.')) return;
+    if (!confirm('Hapus produk ini?')) return;
     const { error } = await sb.rpc('admin_delete_product', { p_id: productId });
-    if (error) { showToast('Gagal hapus: ' + error.message); return; }
+    if (error) { showToast('Gagal: ' + error.message); return; }
     showToast('Produk dihapus');
     await loadAllData();
     renderAll();
@@ -787,30 +944,27 @@
       showToast('Saldo disinkronkan');
     });
 
+    $('btnOpenTopup')?.addEventListener('click', openTopupModal);
     $('modalClose')?.addEventListener('click', closeModal);
 
     document.body.addEventListener('click', async (e) => {
       const buyBtn = e.target.closest('[data-buy-id]');
-      if (buyBtn) {
-        const pid = buyBtn.dataset.buyId;
-        const prod = productsCache.find(p => p.id === pid);
-        if (!prod) return;
-        const qtyStr = prompt(`Jumlah (min ${prod.min_qty}):`, prod.min_qty);
-        if (!qtyStr) return;
-        const qty = parseInt(qtyStr, 10);
-        if (!qty || qty < prod.min_qty) { showToast('Jumlah tidak valid'); return; }
-        await createOrder(pid, qty);
-        return;
-      }
+      if (buyBtn) { openBuyModal(buyBtn.dataset.buyId); return; }
 
       const credBtn = e.target.closest('[data-view-cred]');
       if (credBtn) { await viewCredentials(credBtn.dataset.viewCred); return; }
 
-      const acceptBtn = e.target.closest('[data-accept-order]');
-      if (acceptBtn) { await approveOrder(acceptBtn.dataset.acceptOrder); return; }
+      const proofUrlBtn = e.target.closest('[data-view-proof-url]');
+      if (proofUrlBtn) {
+        openModal('Bukti TF', `<img src="${escapeHtml(proofUrlBtn.dataset.viewProofUrl)}" class="w-full rounded-xl" alt="Bukti TF">`);
+        return;
+      }
 
-      const rejectBtn = e.target.closest('[data-reject-order]');
-      if (rejectBtn) { await rejectOrder(rejectBtn.dataset.rejectOrder); return; }
+      const acceptPendingBtn = e.target.closest('[data-accept-pending]');
+      if (acceptPendingBtn) { await approvePending(acceptPendingBtn.dataset.acceptPending); return; }
+
+      const rejectPendingBtn = e.target.closest('[data-reject-pending]');
+      if (rejectPendingBtn) { await rejectPending(rejectPendingBtn.dataset.rejectPending); return; }
 
       const balBtn = e.target.closest('[data-bal-id]');
       if (balBtn) {
