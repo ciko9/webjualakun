@@ -9,74 +9,149 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <link rel="stylesheet" href="style.css">
+  <style>
+    :root {
+      --bg-obsidian:#050806; --bg-panel:#09100c; --bg-card:#0e1712;
+      --border-hair:rgba(134,239,172,0.14); --text-main:#f2fbf5; --text-muted:#9db8a8;
+      --mint-hi:#4ade80; --nav-cols:4;
+      --ease-spring:cubic-bezier(0.22,1.18,0.36,1);
+      --ease-smooth:cubic-bezier(0.2,0.8,0.2,1);
+    }
+    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+    html,body{margin:0;padding:0;min-height:100dvh;background:var(--bg-obsidian);color:var(--text-main);font-family:'Plus Jakarta Sans',system-ui,sans-serif;overflow-x:hidden;-webkit-font-smoothing:antialiased;}
+    @keyframes sheenSweep{0%{transform:translateX(-160%) skewX(-24deg);opacity:0;}20%{opacity:.65;}55%{opacity:.25;}100%{transform:translateX(260%) skewX(-24deg);opacity:0;}}
+    .app-shell{width:100%;max-width:480px;min-height:100dvh;margin:0 auto;position:relative;padding:0 16px 124px;
+      background:radial-gradient(ellipse 98% 36% at 50% 0%,rgba(74,222,128,.24) 0%,rgba(21,128,61,.11) 56%,transparent 100%),
+        linear-gradient(180deg,var(--bg-panel) 0%,var(--bg-obsidian) 52%);
+      box-shadow:0 0 96px rgba(0,0,0,.94),inset 0 1px 0 rgba(187,247,208,.14);}
+    .brand-bar{display:block;width:30px;height:2.5px;border-radius:999px;background:linear-gradient(90deg,#bbf7d0,var(--mint-hi),rgba(74,222,128,.12));box-shadow:0 0 10px rgba(74,222,128,.65);margin-top:4px;}
+    .icon-btn{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(160deg,rgba(134,239,172,.14),rgba(10,18,14,.88));border:1px solid rgba(134,239,172,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 4px 14px rgba(0,0,0,.45);color:#dcfce7;cursor:pointer;position:relative;overflow:hidden;transition:transform 150ms var(--ease-spring),background-color 160ms var(--ease-smooth),border-color 160ms var(--ease-smooth);}
+    .icon-btn:active{transform:scale(.92);}
+    .icon-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;}
+    .bell-badge{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:linear-gradient(135deg,#4ade80,#16a34a);color:#051309;font-size:9.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid var(--bg-obsidian);box-shadow:0 0 10px rgba(74,222,128,.7);}
+    .hero-card{position:relative;overflow:hidden;border-radius:22px;padding:20px;background:radial-gradient(circle at 88% 12%,rgba(220,252,231,.28),transparent 46%),linear-gradient(142deg,#22c55e 0%,#15803d 52%,#052e16 100%);border:1px solid rgba(187,247,208,.42);box-shadow:0 18px 44px rgba(0,0,0,.62),0 0 28px rgba(74,222,128,.18),inset 0 1.5px 0 rgba(255,255,255,.36);}
+    .hero-card::after{content:"";position:absolute;inset:0;width:54%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.42),rgba(187,247,208,.22),transparent);animation:sheenSweep 4.8s infinite ease-in-out;pointer-events:none;}
+    .plus-pill{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:999px;background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(187,247,208,.14));border:1px solid rgba(220,252,231,.65);color:#051309;font-size:15px;font-weight:800;line-height:1;cursor:pointer;box-shadow:0 0 12px rgba(134,239,172,.45);transition:transform 150ms var(--ease-spring);}
+    .plus-pill:active{transform:scale(.88);}
+    @keyframes dotPulse{0%,100%{transform:scale(1);opacity:1;box-shadow:0 0 0 0 rgba(187,247,208,.85);}50%{transform:scale(1.18);opacity:.9;box-shadow:0 0 0 6px rgba(187,247,208,0);}}
+    .sync-dot{width:7px;height:7px;border-radius:999px;background:#dcfce7;animation:dotPulse 2s infinite ease-in-out;}
+    .announce-banner{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border-radius:15px;background:linear-gradient(95deg,rgba(74,222,128,.18) 0%,rgba(12,22,16,.96) 100%);border:1px solid rgba(134,239,172,.34);box-shadow:inset 0 1px 0 rgba(255,255,255,.12);text-align:left;cursor:pointer;}
+    .pending-banner{border-radius:16px;padding:12px 13px;background:linear-gradient(125deg,rgba(21,128,61,.28) 0%,rgba(12,21,16,.98) 68%);border:1px solid rgba(134,239,172,.36);box-shadow:inset 0 1px 0 rgba(255,255,255,.12);}
+    .folder-pill{padding:7px 13px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap;border:1px solid var(--border-hair);background:rgba(134,239,172,.05);color:var(--text-muted);cursor:pointer;transition:background-color 160ms var(--ease-smooth),color 160ms var(--ease-smooth),border-color 160ms var(--ease-smooth);}
+    .folder-pill.active{background:linear-gradient(135deg,#bbf7d0 0%,#4ade80 100%);color:#051309;border-color:#bbf7d0;box-shadow:0 0 16px rgba(74,222,128,.38);}
+    .account-row-card{position:relative;overflow:hidden;width:100%;border-radius:18px;padding:13px;background:linear-gradient(165deg,rgba(24,43,32,.95) 0%,var(--bg-card) 58%,#09100c 100%);border:1px solid rgba(134,239,172,.18);box-shadow:0 12px 28px rgba(0,0,0,.45),inset 0 1px 0 rgba(220,252,231,.14);display:flex;gap:12px;align-items:flex-start;transition:border-color 170ms var(--ease-smooth),box-shadow 170ms var(--ease-smooth);}
+    .account-row-card:hover{border-color:rgba(74,222,128,.56);box-shadow:0 14px 32px rgba(0,0,0,.58),0 0 24px rgba(74,222,128,.2);}
+    .wa-channel-card{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:18px;background:radial-gradient(circle at 12% 15%,rgba(74,222,128,.22),transparent 55%),linear-gradient(135deg,rgba(16,33,24,.96) 0%,rgba(8,16,12,.98) 100%);border:1px solid rgba(134,239,172,.34);box-shadow:0 10px 26px rgba(0,0,0,.45),inset 0 1px 0 rgba(220,252,231,.16);}
+    .wa-channel-badge{width:40px;height:40px;border-radius:13px;flex-shrink:0;display:grid;place-items:center;background:linear-gradient(145deg,#bbf7d0,#22c55e);color:#051309;box-shadow:0 0 16px rgba(74,222,128,.35);}
+    .brand-footer{margin-top:22px;padding:16px 14px;border-radius:18px;text-align:center;background:radial-gradient(ellipse 80% 60% at 50% 0%,rgba(74,222,128,.12),transparent 75%),rgba(9,16,12,.9);border:1px solid rgba(134,239,172,.16);}
+    .thumb-box{width:68px;height:68px;border-radius:14px;flex-shrink:0;display:grid;place-items:center;background:radial-gradient(circle at 28% 22%,rgba(220,252,231,.32),transparent 60%),linear-gradient(145deg,rgba(34,197,94,.42),rgba(7,17,12,.98));border:1px solid rgba(134,239,172,.34);box-shadow:inset 0 1px 0 rgba(255,255,255,.22);color:#bbf7d0;overflow:hidden;}
+    .thumb-box svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:1.6;}
+    .thumb-box img{width:100%;height:100%;object-fit:cover;border-radius:13px;display:block;}
+    .surface-card{background:linear-gradient(175deg,rgba(18,31,24,.94) 0%,var(--bg-card) 100%);border:1px solid var(--border-hair);box-shadow:inset 0 1px 0 rgba(220,252,231,.08);border-radius:18px;}
+    .spec-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:8px;font-size:10px;font-weight:600;color:#dcfce7;background:linear-gradient(180deg,rgba(74,222,128,.14),rgba(10,20,14,.85));border:1px solid rgba(134,239,172,.24);white-space:nowrap;}
+    .btn-sand{position:relative;overflow:hidden;background:linear-gradient(135deg,#dcfce7 0%,#4ade80 55%,#22c55e 100%);color:#051309;border:1px solid rgba(255,255,255,.45);box-shadow:0 6px 18px rgba(34,197,94,.28),inset 0 1px 0 rgba(255,255,255,.65);border-radius:12px;padding:9px 14px;font-size:12px;font-weight:800;cursor:pointer;transition:transform 150ms var(--ease-spring);}
+    .btn-sand:active{transform:scale(.95);}
+    .btn-crimson{position:relative;overflow:hidden;background:linear-gradient(135deg,#22c55e 0%,#15803d 65%,#064e24 100%);color:#f4fdf7;border:1px solid rgba(187,247,208,.45);box-shadow:0 6px 20px rgba(21,128,61,.35),inset 0 1px 0 rgba(255,255,255,.32);border-radius:12px;padding:9px 14px;font-size:12px;font-weight:800;cursor:pointer;transition:transform 150ms var(--ease-spring);}
+    .btn-crimson:active{transform:scale(.95);}
+    .btn-crimson:disabled{opacity:.42;cursor:not-allowed;}
+    .btn-ghost{background:linear-gradient(180deg,rgba(134,239,172,.08),rgba(8,14,11,.9));color:var(--text-main);border:1px solid var(--border-hair);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);border-radius:12px;padding:9px 14px;font-size:12px;font-weight:600;cursor:pointer;transition:transform 150ms var(--ease-spring),background-color 150ms var(--ease-smooth);}
+    .btn-ghost:active{transform:scale(.95);background:rgba(74,222,128,.14);}
+    .field-input{width:100%;background:#060b08;border:1px solid rgba(134,239,172,.18);border-radius:12px;color:var(--text-main);padding:9px 12px;font-size:12.5px;outline:none;}
+    .field-input:focus{border-color:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.16);}
+    .admin-tab-btn{padding:7px 11px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap;border:1px solid var(--border-hair);background:rgba(134,239,172,.05);color:var(--text-muted);cursor:pointer;}
+    .admin-tab-btn.active{background:linear-gradient(135deg,#bbf7d0,#4ade80);color:#051309;border-color:#bbf7d0;}
+    .pay-choice{border:1px solid var(--border-hair);background:#070d09;border-radius:14px;padding:10px 12px;text-align:left;cursor:pointer;}
+    .pay-choice.active{border-color:#4ade80;background:linear-gradient(160deg,rgba(74,222,128,.2),rgba(10,22,15,.95));box-shadow:0 0 16px rgba(74,222,128,.18);}
+    .auth-gate{position:fixed;inset:0;z-index:120;pointer-events:auto;overflow-y:auto;padding:24px 16px 36px;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse 95% 42% at 50% 0%,rgba(74,222,128,.26) 0%,rgba(21,128,61,.12) 60%,transparent 100%),linear-gradient(180deg,#09120d 0%,var(--bg-obsidian) 100%);}
+    .auth-card{position:relative;z-index:121;pointer-events:auto;width:100%;max-width:430px;border-radius:24px;padding:22px 20px;background:linear-gradient(170deg,rgba(20,36,27,.98) 0%,rgba(8,14,10,.99) 100%);border:1px solid rgba(134,239,172,.34);box-shadow:0 24px 68px rgba(0,0,0,.88),0 0 32px rgba(74,222,128,.15);}
+    .auth-tab{flex:1;padding:8px 12px;border-radius:11px;font-size:12px;font-weight:700;border:0;background:transparent;color:var(--text-muted);cursor:pointer;}
+    .auth-tab.active{background:linear-gradient(135deg,#bbf7d0,#4ade80);color:#051309;}
+    .bottom-nav{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:100%;max-width:480px;z-index:40;display:grid;grid-template-columns:repeat(var(--nav-cols),minmax(0,1fr));align-items:end;padding:8px 8px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(12,22,16,.97) 0%,#060a08 100%);border-top:1px solid rgba(134,239,172,.18);box-shadow:0 -12px 34px rgba(0,0,0,.78);}
+    .nav-item{position:relative;border:0;background:transparent;color:var(--text-muted);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;font-size:10px;font-weight:500;padding:2px;min-height:52px;cursor:pointer;}
+    .nav-item.active{color:#dcfce7;font-weight:700;}
+    .nav-item .ico-wrap{position:relative;width:46px;height:46px;border-radius:15px;display:grid;place-items:center;background:transparent;color:#9ec2ac;transform:translate3d(0,8px,0) scale(.86);transition:transform 280ms var(--ease-spring),background-color 200ms var(--ease-smooth),color 200ms var(--ease-smooth),box-shadow 220ms var(--ease-smooth);}
+    .nav-item.active .ico-wrap{background:linear-gradient(145deg,#dcfce7 0%,#4ade80 100%);color:#051309;transform:translate3d(0,-16px,0) scale(1);box-shadow:0 12px 26px rgba(0,0,0,.72),0 0 18px rgba(74,222,128,.52),0 0 0 3px #070d09;}
+    .nav-item svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;}
+    .nav-badge{position:absolute;top:4px;right:4px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:linear-gradient(135deg,#4ade80,#16a34a);color:#051309;font-size:9px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid #070d09;}
+    .nav-item.active .nav-badge{top:-5px;right:-5px;}
+    @keyframes panelEnter{from{opacity:0;transform:translate3d(0,10px,0);}to{opacity:1;transform:translate3d(0,0,0);}}
+    .view-panel.active{animation:panelEnter 200ms var(--ease-smooth) both;}
+    .overlay{position:fixed;inset:0;z-index:60;background:rgba(2,6,4,.82);backdrop-filter:blur(8px);display:flex;align-items:flex-end;justify-content:center;opacity:0;pointer-events:none;transition:opacity 420ms var(--ease-smooth),backdrop-filter 420ms var(--ease-smooth);}
+    .overlay.is-open{opacity:1;pointer-events:auto;}
+    .sheet{position:relative;width:100%;max-width:480px;max-height:90dvh;overflow-y:auto;background:linear-gradient(180deg,#122119 0%,#0b120e 100%);border:1px solid rgba(134,239,172,.3);border-bottom:0;border-radius:26px 26px 0 0;padding:18px 18px calc(24px + env(safe-area-inset-bottom));box-shadow:0 -16px 52px rgba(0,0,0,.82),inset 0 1px 0 rgba(220,252,231,.18);transform:translate3d(0,22px,0) scale(.92,.84);opacity:0;transition:transform 520ms cubic-bezier(.16,1,.3,1),opacity 380ms var(--ease-smooth);}
+    .overlay.is-open .sheet{transform:translate3d(0,0,0) scale(1,1);opacity:1;}
+    .sheet-handle{width:40px;height:4px;border-radius:999px;background:rgba(134,239,172,.32);margin:0 auto 14px;}
+    .toast-wrap{position:fixed;top:14px;left:50%;transform:translateX(-50%);width:min(440px,calc(100vw - 24px));z-index:95;display:flex;flex-direction:column;gap:8px;pointer-events:none;}
+    .toast-pill{background:linear-gradient(135deg,rgba(16,32,23,.98),rgba(8,15,11,.98));border:1px solid rgba(74,222,128,.55);box-shadow:0 12px 30px rgba(0,0,0,.72),0 0 18px rgba(74,222,128,.25);color:#ecfdf3;padding:11px 15px;border-radius:14px;font-size:12px;font-weight:600;}
+    @keyframes splashBarFill{0%{transform:scaleX(.06);}55%{transform:scaleX(.76);}100%{transform:scaleX(1);}}
+    @keyframes splashLogoFloat{0%,100%{transform:translateY(0) scale(1);}50%{transform:translateY(-4px) scale(1.02);}}
+    .splash-gate{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(ellipse 90% 48% at 50% 24%,rgba(74,222,128,.28) 0%,rgba(21,128,61,.12) 55%,transparent 100%),linear-gradient(180deg,#07110b 0%,var(--bg-obsidian) 100%);transition:opacity 420ms var(--ease-smooth),transform 420ms var(--ease-smooth),visibility 420ms var(--ease-smooth);}
+    .splash-gate.is-leaving{opacity:0;transform:scale(1.03);visibility:hidden;pointer-events:none;}
+    .splash-card{position:relative;overflow:hidden;width:100%;max-width:340px;border-radius:28px;padding:30px 24px 26px;text-align:center;background:linear-gradient(165deg,rgba(22,42,31,.96) 0%,rgba(8,15,11,.99) 100%);border:1px solid rgba(134,239,172,.36);box-shadow:0 28px 80px rgba(0,0,0,.9),0 0 38px rgba(74,222,128,.22),inset 0 1px 0 rgba(255,255,255,.22);}
+    .splash-logo-frame{width:92px;height:92px;margin:0 auto;border-radius:26px;display:grid;place-items:center;background:radial-gradient(circle at 30% 22%,rgba(255,255,255,.42),transparent 58%),linear-gradient(145deg,#4ade80 0%,#15803d 65%,#052e16 100%);border:1.5px solid rgba(220,252,231,.65);box-shadow:0 14px 32px rgba(0,0,0,.65),0 0 28px rgba(74,222,128,.38);animation:splashLogoFloat 2.2s infinite ease-in-out;color:#051309;overflow:hidden;}
+    .splash-logo-frame img{width:100%;height:100%;object-fit:cover;border-radius:24px;display:block;}
+    .splash-progress-track{width:100%;height:5px;border-radius:999px;overflow:hidden;background:rgba(134,239,172,.14);border:1px solid rgba(134,239,172,.2);}
+    .splash-progress-fill{width:100%;height:100%;transform-origin:left center;background:linear-gradient(90deg,#22c55e,#bbf7d0,#4ade80);box-shadow:0 0 14px rgba(74,222,128,.75);animation:splashBarFill 1.45s var(--ease-smooth) forwards;}
+    .no-scrollbar::-webkit-scrollbar{display:none;}
+    .no-scrollbar{-ms-overflow-style:none;scrollbar-width:none;}
+    .hidden{display:none !important;}
+    .qris-preview{width:160px;height:160px;border-radius:14px;border:1px solid rgba(134,239,172,.34);background:#fff;object-fit:contain;padding:4px;}
+    .logo-preview{width:64px;height:64px;border-radius:16px;background:linear-gradient(145deg,rgba(34,197,94,.42),rgba(7,17,12,.98));border:1px solid rgba(134,239,172,.34);display:grid;place-items:center;overflow:hidden;color:#bbf7d0;}
+    .logo-preview img{width:100%;height:100%;object-fit:cover;}
+  </style>
 </head>
 <body>
-  <section id="splashScreen" class="splash-gate" aria-label="Memuat KOO MARKET V3">
+  <section id="splashScreen" class="splash-gate">
     <div class="splash-card space-y-4">
       <div id="splashLogoFrame" class="splash-logo-frame">
-        <svg viewBox="0 0 24 24" class="w-11 h-11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2 4 6.5v11L12 22l8-4.5v-11L12 2Z"/>
-          <path d="M9 12h6M12 9v6"/>
-        </svg>
+        <svg viewBox="0 0 24 24" class="w-11 h-11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 6.5v11L12 22l8-4.5v-11L12 2Z"/><path d="M9 12h6M12 9v6"/></svg>
       </div>
       <div class="space-y-1">
         <div class="text-sm font-black tracking-[0.22em] uppercase text-[#dcfce7]">MARKET KOO STR</div>
         <div class="text-[11px] text-[#9db8a8]">Memuat vault akun &amp; sinkronisasi stok...</div>
       </div>
-      <div class="splash-progress-track">
-        <div id="splashProgressBar" class="splash-progress-fill"></div>
-      </div>
+      <div class="splash-progress-track"><div id="splashProgressBar" class="splash-progress-fill"></div></div>
     </div>
   </section>
 
   <div id="toastWrap" class="toast-wrap" aria-live="polite"></div>
 
-  <section id="authGate" class="auth-gate" aria-label="Masuk atau Buat Akun">
+  <section id="authGate" class="auth-gate">
     <div class="auth-card space-y-4">
       <div class="flex items-center justify-between">
-        <div>
-          <div class="text-[24px] font-extrabold tracking-tight leading-none text-[#f4f1ec]">KOO</div>
-          <span class="brand-bar"></span>
-        </div>
-        <span class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#7f1d1d]/45 text-[#e6d5c1] border border-[#e6d5c1]/25">
-          MARKET V3
-        </span>
+        <div><div class="text-[24px] font-extrabold text-[#f4f1ec] leading-none">KOO</div><span class="brand-bar"></span></div>
+        <span class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#7f1d1d]/45 text-[#e6d5c1] border border-[#e6d5c1]/25">MARKET V3</span>
       </div>
-
       <div>
         <h1 class="text-base font-extrabold text-[#f4f1ec]">Masuk atau Buat Akun</h1>
         <p class="text-[11.5px] text-[#9c958e] mt-0.5">Login pakai username atau email.</p>
       </div>
-
       <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#0a0a0d] border border-white/10">
         <button type="button" id="authTabLogin" class="auth-tab active">Masuk</button>
         <button type="button" id="authTabRegister" class="auth-tab">Buat Akun</button>
       </div>
-
       <form id="authLoginForm" class="space-y-3 text-xs">
         <div class="space-y-1">
-          <label for="loginIdent" class="text-[11px] font-semibold text-[#e6d5c1] block">Username atau Email</label>
+          <label class="text-[11px] font-semibold text-[#e6d5c1] block">Username atau Email</label>
           <input type="text" id="loginIdent" class="field-input" placeholder="rafi atau rafi@koomarket.id" required>
         </div>
         <div class="space-y-1">
-          <label for="loginPass" class="text-[11px] font-semibold text-[#e6d5c1] block">Password</label>
+          <label class="text-[11px] font-semibold text-[#e6d5c1] block">Password</label>
           <input type="password" id="loginPass" class="field-input" placeholder="Masukkan password" required>
         </div>
         <button type="submit" class="btn-crimson w-full py-3">Masuk</button>
       </form>
-
       <form id="authRegisterForm" class="hidden space-y-3 text-xs">
         <div class="space-y-1">
-          <label for="regUsername" class="text-[11px] font-semibold text-[#e6d5c1] block">Username</label>
+          <label class="text-[11px] font-semibold text-[#e6d5c1] block">Username</label>
           <input type="text" id="regUsername" class="field-input" placeholder="rafi_pratama" required minlength="3" maxlength="20" pattern="[a-zA-Z0-9_]+">
         </div>
         <div class="space-y-1">
-          <label for="regEmail" class="text-[11px] font-semibold text-[#e6d5c1] block">Email (opsional)</label>
+          <label class="text-[11px] font-semibold text-[#e6d5c1] block">Email (opsional)</label>
           <input type="email" id="regEmail" class="field-input" placeholder="boleh dikosongkan">
         </div>
         <div class="space-y-1">
-          <label for="regPass" class="text-[11px] font-semibold text-[#e6d5c1] block">Password</label>
+          <label class="text-[11px] font-semibold text-[#e6d5c1] block">Password</label>
           <input type="password" id="regPass" class="field-input" placeholder="Minimal 6 karakter" minlength="6" required>
         </div>
         <button type="submit" class="btn-sand w-full py-3">Buat Akun &amp; Masuk</button>
@@ -86,18 +161,10 @@
 
   <div class="app-shell">
     <header class="flex items-center justify-between py-4 mb-1">
-      <div>
-        <div class="text-[22px] font-extrabold tracking-tight leading-none text-[#f4f1ec]">KOO</div>
-        <span class="brand-bar"></span>
-      </div>
+      <div><div class="text-[22px] font-extrabold text-[#f4f1ec] leading-none">KOO</div><span class="brand-bar"></span></div>
       <div class="flex items-center gap-2">
-        <button type="button" id="btnNotif" class="icon-btn" aria-label="Notifikasi">
-          <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          <span id="bellBadge" class="bell-badge hidden">0</span>
-        </button>
-        <button type="button" id="btnMenu" class="icon-btn" aria-label="Profil dan Menu">
-          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
-        </button>
+        <button id="btnNotif" class="icon-btn"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span id="bellBadge" class="bell-badge hidden">0</span></button>
+        <button id="btnMenu" class="icon-btn"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
       </div>
     </header>
 
@@ -106,44 +173,37 @@
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <span class="text-xs font-semibold text-[#f5e6d8]/95">Saldo anda</span>
-            <button type="button" id="btnOpenTopup" class="plus-pill" aria-label="Top Up Saldo" title="Top Up Saldo">+</button>
+            <button id="btnOpenTopup" class="plus-pill">+</button>
           </div>
-          <button type="button" id="btnSyncBalance" class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#e8f8f1] bg-black/30 border border-white/15 rounded-full px-3 py-1 cursor-pointer">
-            <span class="sync-dot"></span>
-            <span>Sinkron</span>
-          </button>
+          <button id="btnSyncBalance" class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#e8f8f1] bg-black/30 border border-white/15 rounded-full px-3 py-1"><span class="sync-dot"></span><span>Sinkron</span></button>
         </div>
-        <div id="heroSaldo" class="text-[32px] font-extrabold tracking-tight text-white mt-3 leading-none">Rp 0</div>
+        <div id="heroSaldo" class="text-[32px] font-extrabold text-white mt-3 leading-none">Rp 0</div>
       </section>
 
-      <section class="wa-channel-card" aria-label="Saluran WhatsApp KOO STR">
+      <section class="wa-channel-card">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="wa-channel-badge">
-            <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
-            </svg>
-          </div>
+          <div class="wa-channel-badge"><svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></div>
           <div class="min-w-0">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#86efac]">Saluran WhatsApp</div>
             <p class="text-[11px] text-[#e6f7ed] leading-snug mt-0.5">Butuh bantuan atau cek stok? Gabung saluran kami.</p>
           </div>
         </div>
         <div class="flex flex-col gap-1 shrink-0">
-          <a id="waChannelLink" href="https://whatsapp.com/channel/" target="_blank" rel="noopener noreferrer" class="btn-sand py-1.5 px-3 text-[11px] text-center whitespace-nowrap">Buka</a>
+          <a id="waChannelLink" href="https://whatsapp.com/channel/" target="_blank" class="btn-sand py-1.5 px-3 text-[11px] text-center whitespace-nowrap">Buka</a>
         </div>
       </section>
 
-      <button type="button" id="announceBanner" class="announce-banner hidden" aria-label="Pengumuman Terbaru">
+      <button id="announceBanner" class="announce-banner hidden">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="w-7 h-7 rounded-lg bg-[#e6d5c1]/15 border border-[#e6d5c1]/30 grid place-items-center text-[#e6d5c1] shrink-0">
-            <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          </span>
+          <span class="w-7 h-7 rounded-lg bg-[#e6d5c1]/15 border border-[#e6d5c1]/30 grid place-items-center text-[#e6d5c1] shrink-0"><svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
           <div class="min-w-0">
             <div class="text-[10px] font-bold uppercase tracking-wider text-[#e6d5c1]">Pengumuman</div>
             <div id="announceBannerText" class="text-xs font-semibold text-[#f4f1ec] truncate">-</div>
           </div>
         </div>
       </button>
+
+      <div id="homePendingProofs" class="space-y-2"></div>
 
       <section class="space-y-2.5">
         <input type="search" id="searchInput" class="field-input" placeholder="Cari akun Roblox, kategori, atau deskripsi...">
@@ -190,17 +250,11 @@
           <span id="profileRoleChip" class="spec-chip">MEMBER</span>
         </div>
         <div class="space-y-2 pt-2 border-t border-white/10 text-xs">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[#9c958e]">Username</span>
-            <span id="profileUsername" class="font-bold text-[#f4f1ec]">-</span>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[#9c958e]">Email</span>
-            <span id="profileEmailRow" class="font-bold text-[#f4f1ec]">-</span>
-          </div>
+          <div class="flex items-center justify-between gap-2"><span class="text-[#9c958e]">Username</span><span id="profileUsername" class="font-bold text-[#f4f1ec]">-</span></div>
+          <div class="flex items-center justify-between gap-2"><span class="text-[#9c958e]">Email</span><span id="profileEmailRow" class="font-bold text-[#f4f1ec]">-</span></div>
         </div>
-        <button type="button" id="btnProfileAdminShortcut" class="btn-sand w-full py-2.5 hidden">Buka Dashboard Admin</button>
-        <button type="button" id="btnLogout" class="btn-ghost w-full py-2.5 text-rose-300 border-rose-500/30">Log Out</button>
+        <button id="btnProfileAdminShortcut" class="btn-sand w-full py-2.5 hidden">Buka Dashboard Admin</button>
+        <button id="btnLogout" class="btn-ghost w-full py-2.5 text-rose-300 border-rose-500/30">Log Out</button>
       </div>
     </main>
 
@@ -224,7 +278,6 @@
           <button type="button" class="admin-tab-btn" data-admin-tab="branding">Logo</button>
         </div>
       </div>
-
       <section id="admin-panel-overview" class="space-y-3"></section>
       <section id="admin-panel-payments" class="hidden space-y-3"></section>
       <section id="admin-panel-customers" class="hidden space-y-3"></section>
@@ -237,41 +290,29 @@
 
     <footer class="brand-footer space-y-1">
       <div class="text-xs font-extrabold tracking-wider uppercase text-[#86efac]">Powered by KOO STR</div>
-      <p class="text-[10.5px] text-[#9db8a8] leading-relaxed">Vault akun Roblox otomatis &amp; terkurasi.</p>
+      <p class="text-[10.5px] text-[#9db8a8] leading-relaxed">Vault akun Roblox otomatis &amp; terkurasi — stok terverifikasi, transaksi transparan, dan dukungan responsif.</p>
     </footer>
   </div>
 
   <nav class="bottom-nav" aria-label="Navigasi Utama">
     <button type="button" class="nav-item active" data-tab="home">
-      <span class="ico-wrap">
-        <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z"/></svg>
-      </span>
+      <span class="ico-wrap"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z"/></svg></span>
       <span>Beranda</span>
     </button>
     <button type="button" class="nav-item" data-tab="orders">
-      <span class="ico-wrap">
-        <svg viewBox="0 0 24 24"><path d="M6 7h12l1 13H5L6 7Z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/></svg>
-        <span id="ordersNavBadge" class="nav-badge hidden">0</span>
-      </span>
+      <span class="ico-wrap"><svg viewBox="0 0 24 24"><path d="M6 7h12l1 13H5L6 7Z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/></svg><span id="ordersNavBadge" class="nav-badge hidden">0</span></span>
       <span>Pesanan</span>
     </button>
     <button type="button" class="nav-item" data-tab="tx">
-      <span class="ico-wrap">
-        <svg viewBox="0 0 24 24"><path d="M7 17 17 7M17 7H8M17 7v9"/></svg>
-      </span>
+      <span class="ico-wrap"><svg viewBox="0 0 24 24"><path d="M7 17 17 7M17 7H8M17 7v9"/></svg></span>
       <span>Transaksi</span>
     </button>
     <button type="button" class="nav-item" data-tab="profile">
-      <span class="ico-wrap">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
-      </span>
+      <span class="ico-wrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg></span>
       <span>Profil</span>
     </button>
     <button type="button" class="nav-item hidden" id="navAdminBtn" data-tab="admin">
-      <span class="ico-wrap">
-        <svg viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7l-8-4Z"/></svg>
-        <span id="adminPendingBadge" class="nav-badge hidden">0</span>
-      </span>
+      <span class="ico-wrap"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7l-8-4Z"/></svg><span id="adminPendingBadge" class="nav-badge hidden">0</span></span>
       <span>Admin</span>
     </button>
   </nav>
